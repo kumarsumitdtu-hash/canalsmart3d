@@ -1,0 +1,77 @@
+# CanalSmart 3D
+
+Web app jo canal section design karta hai, use 3D me dikhata hai, aur silting ka asar simulate karta hai.
+Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5). Code checks: IS 7112, IS 10430.
+
+## Kya kya hai (7 tabs)
+
+1. **Design**: 6 canal types (Lacey, Kennedy slope-known, Kennedy B/D-known, lined triangular,
+   lined trapezoidal, rectangular RCC). Result, 2D section, step-by-step solution, code check panel, CSV download.
+2. **3D + silting simulator**: realistic 3D (Three.js): asli aasmaan aur dhoop, shadows, PBR textures (ghaas, mitti, concrete lining with joints, kachha service road), reflective lehron wala paani, cut-away cross-section, overlay me live values. "Engineering (axes)" mode me Plotly 3D with axes. Toggles: curved/straight, cut-away, vertical exaggeration. Silt thickness aur roughness ke sliders se 3D me silt layer aur paani ka level
+   live badalta hai. 8 indicators: capacity, water level rise, freeboard, n, velocity, Kennedy V/V0,
+   Rouse number (silt kaise bahta hai), desilting volume aur cost.
+3. **Compare canal types**: same Q aur slope pe sab types, "capacity loss vs silt" graph.
+4. **Soil type effect**: Garg Table 4.6 ki har mitti ke liye Lacey design, loss graph, sections overlay, Rouse chart.
+5. **Silting over time**: silting rate se capacity vs saal, aur kab desilting chahiye.
+6. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio (default = Example 5.1).
+7. **About**: methods aur limitations.
+
+## Apne laptop pe kaise chalayein
+
+Python 3.10 ya usse naya chahiye.
+
+```bash
+cd canalsmart3d
+python -m venv venv
+# Windows: venv\Scripts\activate     Mac/Linux: source venv/bin/activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+Browser me `http://localhost:8501` khulega.
+
+## Realistic 3D kaise bana hai
+
+- `static/canal3d.bundle.js` me Three.js aur hamara renderer ek file me hai. Internet ya Node.js ki zaroorat nahi.
+- Source code: `static/canal3d.src.js`. Badalna ho to Node.js se dobara bundle karo:
+  `npm install three@0.170.0 esbuild` aur
+  `npx esbuild canal3d.src.js --bundle --minify --format=iife --outfile=canal3d.bundle.js`
+- Saare textures (ghaas, mitti, concrete, road, silt, paani ki lehrein) code se bante hain, koi image file nahi.
+- Geometry Python (`viz_three.py`) hydraulic design se banata hai, isliye 3D hamesha design ke exact section se match karta hai.
+- Browser me WebGL chahiye (Chrome, Edge, Firefox sab me hota hai).
+
+## Tests (book ke solved examples)
+
+```bash
+pytest -q tests
+```
+
+| Test | Garg example | Kya check hota hai |
+| --- | --- | --- |
+| Kennedy, slope known | Ex 4.6 | D = 2.7 m, V0 = 1.147 m/s |
+| Kennedy, B/D known | Ex 4.7 | D = 3.34 m, B = 8.35 m, S = 1 in 3700 |
+| Lacey | Ex 4.9 | V = 0.869 m/s, P = 33.56 m, S = 1 in 5420 |
+| Unlined capacity | Ex 5.2 | A = 2.62 m2, Q = 1.715 cumecs |
+| Lined depth | Ex 5.2 | y = 0.67 m |
+| Lining B/C ratio | Ex 5.1 | Benefits Rs 22,400, costs Rs 16,650, B/C = 1.35 |
+| Lined section formulas | Art 5.5 / IS 10430 | A = D^2(theta + cot theta), P = 2D(theta + cot theta) |
+
+**Book me mili arithmetic galtiyan (report me likhna, examiner ko pasand aata hai):**
+- Ex 4.6: last step me (b + 2.8/2) likha hai, jabki D = 2.7 hai. Sahi bed width 14.86 m hai, 14.14 m nahi.
+- Ex 4.9: A = 50/0.869 ko 56.3 m2 likha hai (sahi 57.5 m2). Aur (19.3 - 15.6)/2 = 1.85 m hota hai, book me 1.65 m
+  likha hai. Exact answer: D = 1.90 m, B = 29.34 m.
+- Ex 4.8 Garrett's diagram (chart reading) se hai, isliye uska exact match nahi aata; test me shamil nahi.
+
+## Free me online kaise daalein (Streamlit Community Cloud)
+
+1. Ye folder ek GitHub repository me upload karo.
+2. share.streamlit.io pe GitHub se login karo, "New app" dabao, repo chuno, main file `app.py`.
+3. Deploy. 2 se 3 minute me public link mil jaayega.
+
+## Limitations (viva me khud batana)
+
+- 1D uniform flow (Manning/Kutter). 3D sirf visualisation hai, CFD nahi.
+- Silt layer poore bed pe barabar maana gaya hai.
+- Silting ke baad capacity Manning se nikali hai, n ko design se calibrate karke.
+- Freeboard aur velocity ki limits IS 7112 aur IS 10430 ki tables se khud bharni hain.
+- Rouse number ke liye fall velocity: Ferguson and Church (2004).
