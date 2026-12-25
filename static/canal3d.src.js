@@ -715,7 +715,8 @@ function step(dt) {
   tagWl.textContent = here > BANK ? 'Over the bank' : `Water ${m2(here)}`;
   tagSilt.textContent = `Silt ${(st.silt * 100).toFixed(0)} cm`;
   place(tagWl, at(0, Math.min(shown.wl, BANK)), front);
-  place(tagFsl, at(model.half(C.D), C.D), front && Math.abs(here - C.D) > 0.04 * C.D);
+  const pa = project(at(0, Math.min(here, BANK))), pb = project(at(model.half(C.D), C.D)), roomy = Math.abs(pa.x - pb.x) > 100 || Math.abs(pa.y - pb.y) > 18;   // tags must not overlap
+  place(tagFsl, at(model.half(C.D), C.D), front && Math.abs(here - C.D) > 0.04 * C.D && roomy);
   place(tagSilt, at(0, shown.silt / 2), front && st.silt >= 0.04 * C.D);
 }
 
