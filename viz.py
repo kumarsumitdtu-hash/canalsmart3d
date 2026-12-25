@@ -6,6 +6,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 import hydraulics as h
+from palette import ALERT, BANK, INK, SILT, WATER, WATER_FILL
 
 
 
@@ -30,23 +31,20 @@ def section_2d(des: h.Design, silt=0.0, wl=None, freeboard=0.5, title="Cross-sec
         # water polygon = canal boundary clipped at the water level
         wz = np.minimum(Z, wl)
         fig.add_trace(go.Scatter(x=np.concatenate([Y, Y[::-1]]), y=np.concatenate([wz, np.full_like(Y, wl)]),
-                                 fill="toself", mode="lines", line=dict(color="#17697a", width=1),
-                                 fillcolor="rgba(23,105,122,0.35)", name=f"Water level {wl:.2f} m"))
+                                 fill="toself", mode="lines", line=dict(color=WATER, width=1),
+                                 fillcolor=WATER_FILL, name=f"Water level {wl:.2f} m"))
     if silt > 0:
         sw = des.section.half_width(silt)
         ys = np.linspace(0, silt, 20)
         xs = np.array([des.section.half_width(v) for v in ys])
         fig.add_trace(go.Scatter(x=np.concatenate([-xs[::-1], xs]), y=np.concatenate([ys[::-1], ys]),
-                                 fill="toself", mode="lines", line=dict(color="#6d4c2f"),
-                                 fillcolor="rgba(109,76,47,0.85)", name=f"Silt {silt*100:.0f} cm"))
-    fig.add_trace(go.Scatter(x=Y, y=Z, mode="lines", line=dict(color="#5d4037", width=3), name="Canal boundary"))
+                                 fill="toself", mode="lines", line=dict(color=SILT),
+                                 fillcolor=SILT, name=f"Silt {silt*100:.0f} cm"))
+    fig.add_trace(go.Scatter(x=Y, y=Z, mode="lines", line=dict(color=BANK, width=3), name="Canal boundary"))
     fig.update_layout(title=title, xaxis_title="Width (m)", yaxis_title="Height above bed (m)",
                       yaxis=dict(scaleanchor="x", scaleratio=2), height=380, margin=dict(l=10, r=10, t=40, b=10),
                       legend=dict(orientation="h", y=1.0, yanchor="bottom", x=1, xanchor="right"))
     return fig
-
-
-SERIES = ["#17697a", "#d0701c", "#6b7a2f", "#7a4b8c"]
 
 
 def sections_grid(designs: dict, silt: float, freeboard=0.5):
@@ -65,15 +63,15 @@ def sections_grid(designs: dict, silt: float, freeboard=0.5):
             ys = np.linspace(lo, hi, 30)
             xs = np.array([d.section.half_width(v) for v in ys])
             fig.add_trace(go.Scatter(x=np.concatenate([-xs[::-1], xs]), y=np.concatenate([ys[::-1], ys]),
-                                     fill="toself", fillcolor=color, mode="lines", line=dict(width=0),
+                                     fill="toself", fillcolor=color, mode="lines", line=dict(width=0, simplify=False),
                                      name=label, hoveron="fills", text=label, hoverinfo="text"), **at)
         if s > 0:
-            band(0, s, "#8a5a2b", f"Silt {s*100:.0f} cm")
-        band(s, min(wl, bank), "rgba(23,105,122,0.45)",
+            band(0, s, SILT, f"Silt {s*100:.0f} cm")
+        band(s, min(wl, bank), WATER_FILL,
              f"Water level {wl:.2f} m" if wl <= bank else "Over the bank")
         Y, Z = lateral_profile(d, freeboard, 1.5)
         fig.add_trace(go.Scatter(x=Y, y=Z, mode="lines", hoverinfo="skip",
-                                 line=dict(color="#ad2a1c" if wl > bank else "#1c2a2e", width=2)), **at)
+                                 line=dict(color=ALERT if wl > bank else INK, width=2)), **at)
     fig.update_xaxes(range=[-half, half], zeroline=False, ticksuffix=" m")
     fig.update_yaxes(range=[-0.1, top], zeroline=False, ticksuffix=" m")
     fig.update_layout(showlegend=False, height=430, margin=dict(l=10, r=10, t=30, b=10))

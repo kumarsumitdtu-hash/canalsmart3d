@@ -203,23 +203,56 @@ const scene = new THREE.Scene();
 const sky = new Sky(); sky.scale.setScalar(10000);
 const su = sky.material.uniforms;
 su.turbidity.value = 6; su.rayleigh.value = 1.6; su.mieCoefficient.value = 0.006; su.mieDirectionalG.value = 0.8;
-const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 32), THREE.MathUtils.degToRad(215));
-su.sunPosition.value.copy(sun);
 scene.add(sky);
+const sun = new THREE.Vector3();
 const pmrem = new THREE.PMREMGenerator(renderer);
-const envScene = new THREE.Scene(); const sky2 = sky.clone(); envScene.add(sky2);
-scene.environment = pmrem.fromScene(envScene).texture;
+const envScene = new THREE.Scene(); envScene.add(sky.clone());
 scene.fog = new THREE.Fog(0xc9d5dd, L0 * 1.2, L0 * 4.5);
-
 const centreX = L0 * 0.4;
 const light = new THREE.DirectionalLight(0xfff1dc, 2.6);
-light.position.set(centreX + sun.x * 120, sun.y * 120, sun.z * 120);
 light.target.position.set(centreX, 0, 0);
 light.castShadow = true; light.shadow.mapSize.set(2048, 2048);
 const sb = Math.max(L0, C.far * 2) * 0.9;
 Object.assign(light.shadow.camera, { left: -sb, right: sb, top: sb, bottom: -sb, near: 1, far: 600 });
 light.shadow.bias = -0.0004;
-scene.add(light, light.target, new THREE.HemisphereLight(0xdbe9f4, 0x5a4a32, 0.5));
+const hemi = new THREE.HemisphereLight(0xdbe9f4, 0x5a4a32, 0.5);
+scene.add(light, light.target, hemi);
+
+// Sun position, light and haze for an hour of the day (6 to 18.5).
+// The sun rises behind the opening view and sets in front of it, so only evening haze glows.
+const LOW = { sun: new THREE.Color(0xff9d55), dawn: new THREE.Color(0xc4c0bd), dusk: new THREE.Color(0xd8b594) };
+const HIGH = { sun: new THREE.Color(0xfff1dc), fog: new THREE.Color(0xc9d5dd) };
+// Haze above the horizon, so distant fields fade into the sky instead of ending in an edge.
+const haze = new THREE.Mesh(new THREE.CylinderGeometry(3800, 3800, 900, 64, 1, true), new THREE.ShaderMaterial({
+  uniforms: { color: { value: scene.fog.color } }, transparent: true, depthWrite: false, side: THREE.BackSide,
+  vertexShader: 'varying float h; void main() { h = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 color; varying float h;
+    void main() { gl_FragColor = vec4(color, pow(1.0 - h, 2.0));      // fog is not tone mapped either
+      #include <colorspace_fragment>
+    }`,
+}));
+haze.position.y = 440; haze.renderOrder = -1; scene.add(haze);
+let envMap = null, envAge = 1, envStale = true;
+function setSun(hour) {
+  const t = (hour - 6) / 12.5, up = Math.sin(Math.PI * t), warm = 1 - Math.min(1, up / 0.55);
+  sun.setFromSphericalCoords(1, THREE.MathUtils.degToRad(87 - 55 * up), THREE.MathUtils.degToRad(255 - 190 * t));
+  su.sunPosition.value.copy(sun);                    // uniforms are shared with the reflection sky
+  envScene.children[0].material.uniforms.sunPosition.value.copy(sun);
+  su.rayleigh.value = 1.6 + 1.2 * warm;
+  envScene.children[0].material.uniforms.rayleigh.value = su.rayleigh.value;
+  light.position.set(centreX + sun.x * 120, sun.y * 120, sun.z * 120);
+  light.color.lerpColors(HIGH.sun, LOW.sun, warm); light.intensity = 2.6 - 0.9 * warm;
+  hemi.intensity = 0.5 - 0.15 * warm;
+  scene.fog.color.lerpColors(HIGH.fog, t < 0.5 ? LOW.dawn : LOW.dusk, warm); renderer.setClearColor(scene.fog.color);
+  envStale = true;
+}
+function updateReflections(dt) {                     // a few times a second at most while the sun moves
+  envAge += dt;
+  if (!envStale || envAge < 0.12) return;
+  const next = pmrem.fromScene(envScene); scene.environment = next.texture;
+  if (envMap) envMap.dispose();
+  envMap = next; envAge = 0; envStale = false;
+}
 
 // materials
 const M = { grass: grassMat(), soil: soilMat(), concrete: concreteMat(), road: roadMat(), silt: siltMat(), strata: strataMat() };
@@ -238,20 +271,27 @@ for (const sg of [-1, 1]) {
 {
   const fm = M.grass.clone();
   fm.map = M.grass.map.clone(); fm.normalMap = M.grass.normalMap.clone();
-  const FW = 400;
-  fm.map.repeat.set(L / 9, FW / 9); fm.normalMap.repeat.set(L / 9, FW / 9);
+  const FW = 4000, FL = 4000;
+  fm.map.repeat.set(FL / 9, FW / 9); fm.normalMap.repeat.set(FL / 9, FW / 9);
   for (const sg of [-1, 1]) {
-    const pl = new THREE.Mesh(new THREE.PlaneGeometry(L, FW), fm);
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(FL, FW), fm);
     pl.rotation.x = -Math.PI / 2;
-    pl.position.set(L / 2, C.ground * VE - 0.04, sg * (AMP + C.far - 6 + FW / 2));
+    pl.position.set(FL / 2, C.ground * VE - 0.04, sg * (AMP + C.far - 6 + FW / 2));
     pl.receiveShadow = true; pl.userData.part = 'ground'; scene.add(pl);
   }
 }
+const wind = { value: 0 };
 // grass blades on banks and near fields (instanced)
 {
   const blade = new THREE.PlaneGeometry(0.05, 0.32, 1, 2); blade.translate(0, 0.16, 0);
   const p = blade.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.3) p.setX(i, 0);
   const bm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
+  bm.onBeforeCompile = (sh) => {                     // wind: tips lean, roots stay put
+    sh.uniforms.uTime = wind;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 root = instanceMatrix[3].xyz; float tip = position.y / 0.32;
+      transformed.x += tip * tip * (0.07 * sin(uTime * 1.7 + root.x * 0.35 + root.z * 0.2) + 0.025 * sin(uTime * 4.3 + root.x * 2.0));`);
+  };
   const N = 26000, inst = new THREE.InstancedMesh(blade, bm, N);
   const dummy = new THREE.Object3D(), col = new THREE.Color();
   let k = 0, seed = 1;
@@ -325,6 +365,27 @@ function drawLevels(s, wl) {
   shown.silt = s; shown.wl = wl;
 }
 
+// Leaves and foam carried on the surface: fastest in mid-channel, slow along the banks.
+const DRIFT = 150, driftMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.07, 6).rotateX(-Math.PI / 2),
+  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide }), DRIFT);
+const drift = Array.from({ length: DRIFT }, (_, i) => {
+  const leaf = i % 3 === 0;
+  driftMesh.setColorAt(i, new THREE.Color(leaf ? [0x7a5a2a, 0x5c6b2c, 0x8a6a35][i % 9 / 3 | 0] : 0xd9e2dc));
+  return { s: Math.random() * L0 * 1.6, f: 1.8 * Math.random() - 0.9, a: Math.random() * 6.3, k: leaf ? 1 + Math.random() : 0.4 + Math.random() * 0.5 };
+});
+driftMesh.frustumCulled = false; scene.add(driftMesh);
+const driftObj = new THREE.Object3D();
+function moveDrift(dt, speed) {
+  const over = shown.wl > BANK, ww = over ? C.road[0] : model.half(shown.wl), z = over ? BANK + 0.06 : shown.wl;
+  drift.forEach((d, i) => {
+    d.s = (d.s + dt * speed * (0.45 + 0.7 * (1 - d.f * d.f))) % (L0 * 1.6);
+    driftObj.position.set(...world(d.s, d.f * ww, z)); driftObj.position.y += 0.015;
+    driftObj.rotation.y = d.a + d.s * 0.15; driftObj.scale.set(d.k * 1.5, 1, d.k); driftObj.updateMatrix();
+    driftMesh.setMatrixAt(i, driftObj.matrix);
+  });
+  driftMesh.instanceMatrix.needsUpdate = true;
+}
+
 // -------------------------------------------------------------- camera ----
 const camera = new THREE.PerspectiveCamera(40, W / Hh, 0.1, 5000);
 const span = 2 * (C.road[1] + 6);
@@ -359,6 +420,18 @@ function goTo(name) {
   tween = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, k: 0 };
 }
 { const [p, t] = VIEWS.overview(); camera.position.copy(p); controls.target.copy(t); controls.update(); }
+// Opening: the sun comes up while the camera settles over the canal.
+// Played once per visit; a new design keeps the hour that was set.
+const HOUR = 'canalsmart-hour';
+let DAY = 9, dawn = null, seen = false;
+try { const h0 = parseFloat(sessionStorage.getItem(HOUR)); if (h0 >= 6 && h0 <= 18.5) { DAY = h0; seen = true; } else sessionStorage.setItem(HOUR, DAY); } catch { /* storage blocked */ }
+if (reduced || seen) setSun(DAY);
+else {
+  dawn = 0; setSun(6.3);
+  const [p, t] = VIEWS.overview();
+  camera.position.set(p.x * 1.5, p.y * 2.1, p.z * 1.5);
+  tween = { p0: camera.position.clone(), t0: t.clone(), p, t, k: 0, time: 3 };
+}
 controls.addEventListener('start', () => { tween = null; });
 
 // ------------------------------------------- float test (surface velocity) ----
@@ -429,10 +502,21 @@ const tagWl = document.getElementById('tag-wl'), tagFsl = document.getElementByI
 // ---------------------------------------------------------------- loop ----
 const panel = initPanel({
   C, model, goTo, dropFloat,
+  setHour: (hour) => { dawn = null; setSun(hour); try { sessionStorage.setItem(HOUR, hour); } catch { /* storage blocked */ } },
   setCutaway: (on) => { cut.visible = on; },
 });
 
+panel.showHour(DAY);
+
 function step(dt) {
+  if (dawn !== null) {
+    dawn = Math.min(1, dawn + dt / 3);
+    const hour = 6.3 + (DAY - 6.3) * (1 - Math.pow(1 - dawn, 2));
+    setSun(hour); panel.showHour(hour);
+    if (dawn >= 1) dawn = null;
+  }
+  updateReflections(dt);
+  if (!reduced) wind.value += dt;
   const st = panel.tick(dt);
   // ease the drawn levels towards the computed ones
   const k = reduced ? 1 : 1 - Math.exp(-dt * 9), wlT = Number.isFinite(st.wl) ? st.wl : BANK + 1;
@@ -444,6 +528,7 @@ function step(dt) {
 
   const speed = Number.isFinite(st.V) ? st.V : 0, level = Math.min(shown.wl, BANK + 0.06);
   wn.offset.x -= dt * speed / 6;                     // one texture tile is 6 m
+  moveDrift(reduced ? 0 : dt, speed);
   if (run) {
     const surf = speed / RUN.coef, sim = dt * 5;      // shown five times faster than real
     const left = (RUN.to - run.s) / surf;
@@ -462,7 +547,7 @@ function step(dt) {
     camera.position.set(a[0], a[1] + 1.3, a[2]); controls.target.set(b[0], b[1] + 0.6, b[2]); camera.lookAt(controls.target);
   } else {
     if (tween) {
-      tween.k = Math.min(1, tween.k + dt / 0.9);
+      tween.k = Math.min(1, tween.k + dt / (tween.time || 0.9));
       const e = 1 - Math.pow(1 - tween.k, 3);
       camera.position.lerpVectors(tween.p0, tween.p, e); controls.target.lerpVectors(tween.t0, tween.t, e);
       if (tween.k >= 1) tween = null;

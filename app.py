@@ -10,14 +10,15 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import anim
 import hydraulics as h
+import palette
 import viz
 import viz3d
 import viz_three
 
 st.set_page_config(page_title="CanalSmart 3D", layout="wide")
-st.title("CanalSmart 3D")
-st.write("Design a canal section, then run it and watch silt cut its capacity.")
+st.html(anim.header())
 
 TYPES = ["Unlined: Lacey regime", "Unlined: Kennedy (slope known)", "Unlined: Kennedy (B/D known)",
          "Lined triangular", "Lined trapezoidal", "Rectangular (RCC)"]
@@ -178,8 +179,8 @@ with tabs[1]:
     example_check(des)
     left, right = st.columns([3, 2])
     with left:
-        st.plotly_chart(viz.section_2d(des, freeboard=freeboard, title=des.section.kind),
-                        width="stretch")
+        st.html(anim.section(des, freeboard))
+        st.caption(f"{des.section.kind}. Heights are drawn twice as large as widths.")
     with right:
         st.subheader("Step-by-step solution")
         for i, s in enumerate(des.steps, 1):
@@ -234,12 +235,12 @@ def compare_tab():
     st.plotly_chart(viz.sections_grid(designs, silt / 100), width="stretch", key="grid")
     silts = tuple(np.linspace(0, 0.8, 41).tolist())
     fig, rows = go.Figure(), []
-    for (name, d), color in zip(designs.items(), viz.SERIES):
+    for (name, d), color in zip(designs.items(), palette.SERIES):
         fig.add_trace(go.Scatter(x=np.array(silts) * 100, y=loss_curve(d, (name, Q, inv), silts), mode="lines",
                                  name=name, line=dict(color=color, width=2.5), hovertemplate="%{y:.0f}%"))
         loss = h.silt_effect(d, silt / 100).capacity_loss_pct if silt / 100 < d.D else 100.0
         rows.append((name, f"{d.D:.2f}", f"{d.B:.2f}", f"{d.V:.2f}", f"{loss:.0f}"))
-    fig.add_vline(x=silt, line_color="#8a5a2b", line_dash="dash")
+    fig.add_vline(x=silt, line_color=palette.SILT, line_dash="dash")
     fig.update_layout(xaxis_title="Silt thickness (cm)", yaxis_title="Capacity loss (%)", height=380,
                       hovermode="x unified", legend=dict(orientation="h", y=1.12), margin=dict(t=30))
     st.plotly_chart(fig, width="stretch", key="loss")
@@ -271,7 +272,7 @@ def soil_tab():
             d = h.lacey(Q, h.silt_factor(dmm), 0.5)
         except ValueError:
             continue
-        line = dict(color="#d0701c", width=3.5) if name == pick else dict(color="#b4c0c2", width=1.5)
+        line = dict(color=palette.SILT, width=3.5) if name == pick else dict(color=palette.MUTED, width=1.5)
         fig1.add_trace(go.Scatter(x=np.array(silts) * 100, y=loss_curve(d, (name, Q), silts), mode="lines",
                                   name=name, line=line, hovertemplate=f"{name}: %{{y:.0f}}%<extra></extra>"))
         Y, Z = viz.lateral_profile(d, 0.0, 0.0)
@@ -294,7 +295,7 @@ def soil_tab():
                                  ("Bed slope", p["Slope"]), ("Capacity loss", f"{p[loss_col]:.0f}%"),
                                  ("Sediment moves as", p["Transport"])]:
                 st.metric(label, value, width="content")
-    fig1.add_vline(x=s_test * 100, line_color="#8a5a2b", line_dash="dash")
+    fig1.add_vline(x=s_test * 100, line_color=palette.SILT, line_dash="dash")
     fig1.update_layout(title="Capacity loss", xaxis_title="Silt (cm)", yaxis_title="Capacity loss (%)",
                        height=380, showlegend=False)
     fig2.update_layout(title="Designed cross-section", xaxis_title="Width (m)", yaxis_title="Depth (m)",
@@ -303,7 +304,7 @@ def soil_tab():
     a.plotly_chart(fig1, width="stretch", key="soil_loss")
     b.plotly_chart(fig2, width="stretch", key="soil_section")
     fig3 = go.Figure(go.Bar(x=df["Soil"], y=df["Rouse no."],
-                            marker_color=["#d0701c" if s == pick else "#b4c0c2" for s in df["Soil"]]))
+                            marker_color=[palette.SILT if s == pick else palette.MUTED for s in df["Soil"]]))
     fig3.add_hline(y=0.8, line_dash="dot", annotation_text="wash load below")
     fig3.add_hline(y=2.5, line_dash="dot", annotation_text="bed load above")
     fig3.update_layout(title="How the sediment moves (Rouse number)", height=330)
@@ -327,10 +328,11 @@ def time_tab(des):
     thr = c3.slider("Desilt when capacity falls below (%)", 50, 95, 80)
     data = h.capacity_over_time(des, r_cm, 15, n_yr)
     df = pd.DataFrame(data, columns=["Year", "Silt (m)", "Capacity (cumecs)", "Loss (%)"])
-    fig = go.Figure(go.Scatter(x=df["Year"], y=df["Capacity (cumecs)"], mode="lines+markers", name="Capacity"))
-    fig.add_hline(y=des.Q * thr / 100, line_dash="dash", annotation_text=f"{thr}% of design")
+    fig = go.Figure(go.Scatter(x=df["Year"], y=df["Capacity (cumecs)"], mode="lines", name="Capacity",
+                               line=dict(color=palette.WATER, width=3), fill="tozeroy", fillcolor="rgba(23,126,143,0.12)"))
+    fig.add_hline(y=des.Q * thr / 100, line_dash="dash", line_color=palette.ALERT, annotation_text=f"{thr}% of design")
     fig.update_layout(xaxis_title="Years since last desilting", yaxis_title="Capacity (cumecs)", height=400)
-    st.plotly_chart(fig, width="stretch")
+    st.plotly_chart(fig, width="stretch", key="time")
     below = df[df["Capacity (cumecs)"] < des.Q * thr / 100]
     if len(below):
         yr = int(below["Year"].iloc[0])
@@ -373,9 +375,9 @@ def economics_tab():
     st.write(f"Lining pays for itself up to Rs {even:,.1f} per m2. At Rs {cost:,.1f} it is "
              f"{'justified' if e['bc'] > 1 else 'not justified'}.")
     rates = np.linspace(0.3, 2.5, 60) * max(even, cost) / 1.5
-    fig = go.Figure(go.Scatter(x=rates, y=even / rates, mode="lines", line=dict(color="#17697a", width=2.5),
+    fig = go.Figure(go.Scatter(x=rates, y=even / rates, mode="lines", line=dict(color=palette.WATER, width=2.5),
                                hovertemplate="Rs %{x:,.1f} per m2: B/C %{y:.2f}<extra></extra>"))
-    fig.add_trace(go.Scatter(x=[cost], y=[e["bc"]], mode="markers", marker=dict(size=12, color="#d0701c"),
+    fig.add_trace(go.Scatter(x=[cost], y=[e["bc"]], mode="markers", marker=dict(size=12, color=palette.SILT),
                              hovertemplate="Your inputs: B/C %{y:.2f}<extra></extra>"))
     fig.add_hline(y=1, line_dash="dash", annotation_text="break-even")
     fig.update_layout(xaxis_title="Lining cost (Rs per m2)", yaxis_title="B/C ratio", height=330,

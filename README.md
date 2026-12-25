@@ -12,6 +12,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - **Drop a float**: 30 m ka float test. Mean velocity = 0.85 x surface velocity.
    - Kisi bhi hisse pe tap karo to paani ki gehrai, silt ki motai ya level dikhega.
    - 5 camera views: Overview, Section, On the bank, From above, Ride the flow.
+   - **Time of day** slider se subah se shaam tak dhoop, saaye aur aasmaan badalte hain. Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
 2. **Design**: 6 canal types. Result, 2D section, step-by-step solution, code check, CSV download.
    Sidebar ke **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
@@ -44,6 +45,13 @@ Browser me `http://localhost:8501` khulega.
 - Saare textures (ghaas, mitti, concrete, road, silt, paani ki lehrein) code se bante hain, koi image file nahi.
 - Geometry Python (`viz_three.py`) hydraulic design se banata hai, isliye 3D hamesha design ke exact section se match karta hai.
 - Browser me WebGL chahiye (Chrome, Edge, Firefox sab me hota hai).
+
+## Colours aur animations
+
+- Saare colours `palette.py` me hain (deep water, water, silt, field, concrete, alert). Wahi colours `static/live.html` aur
+  `.streamlit/config.toml` me bhi hain, to badalna ho to teeno me badlo.
+- `anim.py`: header aur Design tab ka animated section (SVG + CSS).
+- Computer me "reduce motion" on ho to animations band rehti hain.
 
 ## Tests (book ke solved examples)
 

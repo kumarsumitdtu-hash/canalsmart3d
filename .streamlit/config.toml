@@ -1,9 +1,16 @@
 [theme]
 base = "light"
-primaryColor = "#17697a"
-textColor = "#1c2a2e"
+primaryColor = "#177e8f"
+textColor = "#16323a"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#eef2f2"
-borderColor = "#d3dadb"
+secondaryBackgroundColor = "#eaf3f4"
+borderColor = "#cfdcdd"
 baseRadius = "small"
 metricValueFontSize = "1.6rem"
+
+[theme.sidebar]
+primaryColor = "#e0a55f"
+backgroundColor = "#0e3b47"
+secondaryBackgroundColor = "#174c59"
+textColor = "#f1f8f8"
+borderColor = "#3a6c78"

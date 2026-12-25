@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const KEY = 'canalsmart-live';
 const YEARS_PER_SECOND = 1.2, MAX_YEARS = 40;
 
-export function initPanel({ C, model, goTo, dropFloat, setCutaway }) {
+export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour }) {
   const maxSilt = Math.floor(C.D * 70);              // cm, 70 % of design depth
   const s = { silt: C.silt0 || 0, nInc: 0, q: 100, rate: 5, nRate: 2, limit: 80, price: 250, auto: false, year: 0, playing: false, removed: 0, cost: 0, cleanings: 0 };
   // keep the operator's settings when a new design is loaded
@@ -16,6 +16,23 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway }) {
   bind('silt', 'silt', manual); bind('nInc', 'nInc', manual); bind('q', 'q');
   bind('rate', 'rate'); bind('nRate', 'nRate'); bind('limit', 'limit'); bind('price', 'price');
   $('auto').addEventListener('change', (e) => { s.auto = e.target.checked; dirty = true; });
+
+  const clock = (h) => { const m = Math.round(h * 60 / 5) * 5; return `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'am' : 'pm'}`; };
+  function showHour(h) { $('hour').value = h; $('hour-v').textContent = clock(h); }
+  $('hour').addEventListener('input', (e) => { showHour(+e.target.value); setHour(+e.target.value); });
+
+  // Capacity bar: field green at design, silt ochre at the desilting limit, brick red well below it.
+  const HUES = [[181, 56, 42], [184, 116, 46], [92, 138, 58]];
+  let barAt = 100;
+  function drawBar(dt) {
+    barAt += (st.capacityPct - barAt) * (1 - Math.exp(-dt * 8));
+    const p = Math.max(0, Math.min(1, barAt / 100)), lim = s.limit / 100;
+    const [a, b, t] = p >= lim ? [HUES[1], HUES[2], (p - lim) / (1 - lim)] : [HUES[0], HUES[1], Math.max(0, 1 - (lim - p) / 0.4)];
+    const fill = $('bar').firstElementChild;
+    fill.style.transform = `scaleX(${p.toFixed(4)})`;
+    fill.style.background = `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join()})`;
+    $('bar').lastElementChild.style.left = `${s.limit}%`;
+  }
 
   function pause() { s.playing = false; $('play').textContent = 'Play years'; }
   function desilt() {
@@ -93,6 +110,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway }) {
   refresh();
   return {
     current: () => st,
+    showHour,
     tick(dt) {
       if (s.playing) {
         const dy = Math.min(dt * YEARS_PER_SECOND, MAX_YEARS - s.year);
@@ -103,6 +121,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway }) {
         if (s.year >= MAX_YEARS) pause();
       }
       if (dirty) refresh();
+      drawBar(dt);
       return st;
     },
     floatReading(time, dist, done, run) {
