@@ -52,7 +52,9 @@ svg text{font-size:10.5px;fill:var(--soft)}
 #float-out{min-height:36px}
 details summary{cursor:pointer;font-weight:600}
 details label{margin-top:8px}
-@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr)}#stage{min-height:0;height:380px}#panel{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr)}#stage{min-height:0;height:320px}#panel{border-left:0;border-top:1px solid var(--line)}
+  /* keep the main sliders next to the canal, so both are on screen */
+  #panel>*{order:2}#panel>.main{order:0}#panel>#status{order:1}#history{max-height:120px}}
 </style></head><body>
 <div id="app">
   <div id="stage">
@@ -77,9 +79,9 @@ details label{margin-top:8px}
       <div><dt>Silt to remove</dt><dd><span id="r-vol"></span><small id="r-vol2"></small></dd></div>
     </dl>
     <hr>
-    <label class="s"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
-    <label class="s"><span>Water released</span><span id="q-v"></span><input type="range" id="q" min="10" max="150" step="1"></label>
-    <label class="s"><span>Extra roughness, weeds</span><span id="nInc-v"></span><input type="range" id="nInc" min="0" max="60" step="1"></label>
+    <label class="s main"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
+    <label class="s main"><span>Water released</span><span id="q-v"></span><input type="range" id="q" min="10" max="150" step="1"></label>
+    <label class="s main"><span>Extra roughness, weeds</span><span id="nInc-v"></span><input type="range" id="nInc" min="0" max="60" step="1"></label>
     <hr>
     <div id="clock"><span id="year"></span><span>Capacity over time</span></div>
     <svg id="history" viewBox="0 0 300 92" role="img" aria-label="Capacity as a percentage of design, by year"></svg>
@@ -97,5 +99,12 @@ details label{margin-top:8px}
     <p class="note" id="float-out">Times a float over a 30 m run, as in a field velocity test.</p>
   </div>
 </div>
+<script>
+// Fit the frame to its content when the layout changes (sidebar closed, phone turned, settings opened).
+try {
+  const frame = window.frameElement, app = document.getElementById('app');
+  if (frame) new ResizeObserver(() => { frame.style.height = `${Math.ceil(app.getBoundingClientRect().height) + 1}px`; }).observe(app);
+} catch { /* not allowed here: the frame scrolls instead */ }
+</script>
 <script>window.CANAL = /*DATA*/;</script>
 <script>/*BUNDLE*/</script></body></html>
