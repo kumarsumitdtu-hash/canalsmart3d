@@ -1,7 +1,7 @@
 """
 CanalSmart 3D: canal section design and silting impact simulator.
 Run:  streamlit run app.py
-Theory: S.K. Garg (Ch 4, 5). Codes: IS 7112, IS 10430.
+Theory: S.K. Garg (Ch 3, 4, 5). Codes: IS 7112, IS 10430.
 """
 import math
 
@@ -23,6 +23,7 @@ st.html(anim.header())
 TYPES = ["Unlined: Lacey regime", "Unlined: Kennedy (slope known)", "Unlined: Kennedy (B/D known)",
          "Lined triangular", "Lined trapezoidal", "Rectangular (RCC)"]
 OWN_F = "Enter silt factor f"
+OWN_RATE = "Enter my own rate"
 CVR = {f"{name} (m = {m})": m for name, m in h.CVR_TABLE}
 CVR_LABEL = {m: label for label, m in CVR.items()}
 
@@ -165,7 +166,7 @@ def example_check(des):
 
 
 tabs = st.tabs(["Live canal", "Design", "Compare canal types", "Soil type effect",
-                "Silting over time", "Lining economics", "About"])
+                "Silting over time", "Seepage", "Lining economics", "About"])
 
 with tabs[0]:
     live_tab(des, freeboard, lined, d_mm)
@@ -348,6 +349,86 @@ with tabs[4]:
 
 
 # ---------------------------------------------------------------------------
+# Seepage
+# ---------------------------------------------------------------------------
+@st.fragment
+def seepage_tab(des):
+    st.write("Water lost on the way from the head to the tail of the canal in the sidebar "
+             f"({des.Q:g} cumecs at the head), with the bare soil and with a lining on the same section.")
+    c1, c2, c3 = st.columns(3)
+    soils, linings = dict(h.CHANNEL_LOSS_TABLE), dict(h.LINING_LOSS_TABLE)
+    soil = c1.selectbox("Soil the canal is cut through (Garg Table 3.9)", [*soils, OWN_RATE], index=2, key="sp_soil")
+    lining = c2.selectbox("Lining (Garg Table 5.1)", [*linings, OWN_RATE], key="sp_lining")
+    length = c3.slider("Canal length (km)", 1, 200, 20, key="sp_len")
+    ru = soils[soil] if soil in soils else c1.number_input(
+        "Loss, unlined (cumecs per million m²)", 0.0, 20.0, 2.0, 0.1, key="sp_ru")
+    rl = linings[lining] if lining in linings else c2.number_input(
+        "Loss, lined (cumecs per million m²)", 0.0, 5.0, 0.1, 0.01, format="%.3f", key="sp_rl")
+    un, li = h.seepage_along(des, ru, length), h.seepage_along(des, rl, length)
+
+    with st.container(horizontal=True, gap="large"):
+        for label, value in [("Reaches tail, unlined", f"{un.q_tail:.2f} cumecs"),
+                             ("Lost, unlined", f"{un.lost_pct:.1f}%"),
+                             ("Reaches tail, lined", f"{li.q_tail:.2f} cumecs"),
+                             ("Saved by lining", f"{(li.q_tail - un.q_tail) * 86400:,.0f} m³ per day")]:
+            st.metric(label, value, width="content")
+    if un.dry_km <= length:
+        st.error(f"Without a lining the canal runs dry {un.dry_km:.0f} km from the head. No water reaches the tail.")
+
+    fig = go.Figure()
+    for name, r, color in [("Lined", li, palette.WATER), ("Unlined", un, palette.SILT)]:
+        fig.add_trace(go.Scatter(x=r.x, y=r.q, mode="lines", name=name, line=dict(color=color, width=2.5),
+                                 hovertemplate="%{y:.2f} cumecs"))
+    fig.update_layout(title="Discharge along the canal", xaxis_title="Distance from head (km)",
+                      yaxis_title="Discharge (cumecs)", height=380, hovermode="x unified",
+                      legend=dict(orientation="h", y=1.12, x=1, xanchor="right"))
+    fig.update_xaxes(unifiedhovertitle_text="%{x:.1f} km from head")
+    fig.update_yaxes(range=[0, des.Q * 1.08])
+
+    loss = {name: h.seepage_along(des, rate, length).lost_pct for name, rate in h.CHANNEL_LOSS_TABLE}
+    bars = go.Figure(go.Bar(x=list(loss.values()), y=list(loss), orientation="h", width=0.55,
+                            marker_color=[palette.SILT if s == soil else palette.MUTED for s in loss],
+                            text=[f"{v:.1f}%" for v in loss.values()], textposition="outside", cliponaxis=False,
+                            hovertemplate="%{y}: %{x:.1f}% lost<extra></extra>"))
+    bars.update_layout(title=f"Water lost in {length} km, by soil", xaxis_title="Lost (% of head discharge)",
+                       height=380, margin=dict(r=50))
+    bars.update_yaxes(autorange="reversed")
+    a, b = st.columns([3, 2])
+    a.plotly_chart(fig, width="stretch", key="seep_q")
+    b.plotly_chart(bars, width="stretch", key="seep_soil")
+
+    P = des.section.props(des.D)[1]
+    a, b = st.columns(2)
+    with a:
+        st.subheader("Step-by-step solution")
+        st.markdown(
+            f"1. Wetted perimeter at the head: P = {P:.2f} m\n"
+            f"2. Wetted area of the first km: {P:.2f} x 1000 = {P * 1000:,.0f} m²\n"
+            f"3. Loss in the first km: {ru:g} x {P * 1000:,.0f} / 10⁶ = {h.loss_per_km(ru, P):.4f} cumecs\n"
+            f"4. Further down, less water flows, so the depth and P are smaller. The app finds P again from "
+            f"Manning's formula and adds up the loss over {length} km: {un.lost:.3f} cumecs\n"
+            f"5. Discharge at the tail: {des.Q:g} - {un.lost:.3f} = {un.q_tail:.3f} cumecs, "
+            f"at a depth of {un.tail_depth:.2f} m")
+    with b:
+        st.subheader("Loss in the first km, three ways")
+        rows = [(f"Table 3.9, {soil}" if soil in soils else "Your own rate", f"{h.loss_per_km(ru, P):.4f}")]
+        if des.B:
+            rows.append(("U.P. formula (eq 3.4): (B + D)^(2/3) / 200", f"{h.loss_up_formula(des.B, des.D):.4f}"))
+        rows.append(("Punjab formula (eq 3.5): 1.9 Q^(1/6) per million m²",
+                     f"{h.loss_per_km(h.loss_rate_punjab(des.Q), P):.4f}"))
+        st.table(pd.DataFrame(rows, columns=["Method", "Cumecs per km"]))
+        st.caption("The U.P. and Punjab formulas do not ask for the soil, so they need not match the table.")
+    st.caption("Table 3.9 gives seepage and evaporation together. The canal has no offtakes and keeps one section "
+               "throughout. The lining changes the loss only, not the roughness. Table 5.1 is for a lining in good "
+               "condition; a cracked one loses more, so enter a measured value if you have one. "
+               "IS 9452 covers measuring the loss on a real canal (Part 1 ponding, Part 2 inflow and outflow).")
+
+
+with tabs[5]:
+    seepage_tab(des)
+
+
+# ---------------------------------------------------------------------------
 # Lining economics
 # ---------------------------------------------------------------------------
 @st.fragment
@@ -385,14 +466,14 @@ def economics_tab():
     st.plotly_chart(fig, width="stretch", key="bc")
 
 
-with tabs[5]:
+with tabs[6]:
     economics_tab()
 
 
 # ---------------------------------------------------------------------------
 # About
 # ---------------------------------------------------------------------------
-with tabs[6]:
+with tabs[7]:
     st.markdown("""
 **Methods used**
 - Kennedy: V0 = 0.55 m y^0.64 with Kutter's formula (Garg eqs 4.19, 4.20)
@@ -407,12 +488,15 @@ with tabs[6]:
 - Silt grains: fall velocity against turbulent mixing (random walk), which gives the Rouse profile
 - Surface ripples: gravity-capillary dispersion relation, carried by the current
 - Float: weight, buoyancy, drag and added mass; mean velocity taken as 0.85 of the surface velocity
+- Seepage: loss rates from Garg Tables 3.9 and 5.1, added up along the canal with the wetted perimeter
+  of the discharge still flowing; U.P. and Punjab formulas (eqs 3.4, 3.5) for comparison
 - Economics of lining: Garg eqs 5.1 to 5.4
 
-**Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 5.1 (B/C ratio), 5.2 (unlined and lined
+**Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 4.16 (channel loss per km), 5.1 (B/C ratio), 5.2 (unlined and lined
 section). See `tests/test_hydraulics.py`.
 
 **Limits of this model**: 1D uniform flow, uniform silt layer, no CFD. Unsteady flow appears only in the 3D
-gate wave. Limit values for code checks
+gate wave. Seepage does not change the design discharge in the other tabs. Seepage under structures (Bligh,
+Khosla) is not included. Limit values for code checks
 must be taken from IS 7112 and IS 10430.
 """)

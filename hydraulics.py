@@ -2,7 +2,7 @@
 CanalSmart 3D - hydraulics engine.
 
 Theory: S.K. Garg, "Irrigation Engineering and Hydraulic Structures",
-Ch 4 (Kennedy, Lacey, sediment), Ch 5 (lined canals, economics of lining).
+Ch 3 (channel losses), Ch 4 (Kennedy, Lacey, sediment), Ch 5 (lined canals, economics of lining).
 Codes: IS 7112 (unlined alluvial canals), IS 10430 (lined canals).
 All units SI: metres, seconds, cumecs.
 """
@@ -37,6 +37,23 @@ CVR_TABLE = [
     ("Light sandy silt, a little coarser", 1.1),
     ("Sandy, loamy silt", 1.2),
     ("Debris of hard soil", 1.3),
+]
+
+# Garg Table 3.9 - channel losses (seepage and evaporation together) by the soil the
+# channel is cut through, cumecs per million m2 of wetted area
+CHANNEL_LOSS_TABLE = [
+    ("Rocks", 0.9),
+    ("Black cotton soil", 1.6),
+    ("Alluvial red soil", 2.5),
+    ("Decayed rock, gravel", 3.0),
+    ("Loose sandy soil", 5.5),
+]
+
+# Garg Table 5.1 - stabilised seepage after lining, cumecs per million m2 of wetted area
+LINING_LOSS_TABLE = [
+    ("Cement concrete 1:3:6, 10 cm", 0.007),
+    ("Tiles in 1:3 cement mortar, two layers", 0.009),
+    ("Cement lime concrete, 10 cm", 0.13),
 ]
 
 
@@ -398,6 +415,56 @@ def capacity_over_time(des: Design, rate_cm_per_year: float, years: int = 15,
         r = silt_effect(des, s, n_increase_pct_per_year * t)
         out.append((t, s, r.capacity, r.capacity_loss_pct))
     return out
+
+
+# ---------------------------------------------------------------------------
+# Seepage along the canal (Garg art 3.8, Table 3.9, eqs 3.4 and 3.5)
+# ---------------------------------------------------------------------------
+def loss_per_km(rate: float, wetted_perimeter: float) -> float:
+    """Loss (cumecs per km) for a rate in cumecs per million m2 of wetted area."""
+    return rate * wetted_perimeter * 1000.0 / 1e6
+
+
+def loss_up_formula(B: float, D: float) -> float:
+    """U.P. formula, Garg eq 3.4: loss in cumecs per km."""
+    return (B + D) ** (2.0 / 3.0) / 200.0
+
+
+def loss_rate_punjab(Q: float) -> float:
+    """Punjab formula, Garg eq 3.5: loss in cumecs per million m2 of wetted area."""
+    return 1.9 * Q ** (1.0 / 6.0)
+
+
+@dataclass
+class SeepageResult:
+    x: np.ndarray            # distance from head (km)
+    q: np.ndarray            # discharge there (cumecs)
+    q_tail: float
+    lost: float
+    lost_pct: float
+    tail_depth: float
+    dry_km: float            # distance at which the canal runs dry (inf if rate is 0)
+
+
+def seepage_along(des: Design, rate: float, length_km: float, npts: int = 101) -> SeepageResult:
+    """Discharge along a canal with no offtakes, entering at the design discharge.
+
+    dQ/dx = -rate x P(Q), where P belongs to the normal depth of the discharge still
+    flowing, so the loss per km falls as the canal empties. P and Q are both known
+    functions of depth, so x is integrated over depth and then inverted."""
+    x = np.linspace(0.0, length_km, npts)
+    if rate <= 0:
+        return SeepageResult(x, np.full(npts, des.Q), des.Q, 0.0, 0.0, des.D, float("inf"))
+    depth = np.linspace(des.D, des.D * 1e-3, 300)
+    A, P = np.array([des.section.props(d)[:2] for d in depth]).T
+    q = np.array([manning_q(a, p, des.n, des.S) for a, p in zip(A, P)])
+    q *= des.Q / q[0]
+    km_per_cumec = 1.0 / loss_per_km(rate, P)
+    dist = np.concatenate([[0.0], np.cumsum(-np.diff(q) * (km_per_cumec[1:] + km_per_cumec[:-1]) / 2)])
+    qx = np.interp(x, dist, q, right=0.0)
+    tail = float(qx[-1])
+    return SeepageResult(x, qx, tail, des.Q - tail, 100 * (1 - tail / des.Q),
+                         float(np.interp(length_km, dist, depth, right=0.0)), float(dist[-1]))
 
 
 # ---------------------------------------------------------------------------

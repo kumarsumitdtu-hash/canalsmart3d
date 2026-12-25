@@ -1,9 +1,9 @@
 # CanalSmart 3D
 
 Web app jo canal section design karta hai, use 3D me dikhata hai, aur silting ka asar simulate karta hai.
-Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5). Code checks: IS 7112, IS 10430.
+Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 3, 4 aur 5). Code checks: IS 7112, IS 10430.
 
-## Kya kya hai (7 tabs)
+## Kya kya hai (8 tabs)
 
 1. **Live canal**: 3D canal ke saath hi controls. Silt, chhoda gaya paani aur roughness ke sliders se paani ka level,
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
@@ -20,8 +20,10 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
 4. **Soil type effect**: Garg Table 4.6 ki mitti chuno, uski Lacey canal baaki ke upar highlight hoti hai.
 5. **Silting over time**: silting rate se capacity vs saal, aur kab desilting chahiye.
-6. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio aur break-even lining cost (default = Example 5.1).
-7. **About**: methods aur limitations.
+6. **Seepage**: mitti (Garg Table 3.9), lining (Table 5.1) aur canal ki lambai se paani ka loss, tail tak pahunchne wala
+   discharge, aur lined vs unlined ka comparison. U.P. aur Punjab formulas (eqs 3.4, 3.5) se bhi milaan.
+7. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio aur break-even lining cost (default = Example 5.1).
+8. **About**: methods aur limitations.
 
 ## Apne laptop pe kaise chalayein
 
@@ -80,6 +82,7 @@ pytest -q tests
 | Unlined capacity | Ex 5.2 | A = 2.62 m2, Q = 1.715 cumecs |
 | Lined depth | Ex 5.2 | y = 0.67 m |
 | Lining B/C ratio | Ex 5.1 | Benefits Rs 22,400, costs Rs 16,650, B/C = 1.35 |
+| Channel loss per km | Ex 4.16 | P = 8.68 m, 2 cumecs/million m2 pe 0.01736 cumec per km |
 | Lined section formulas | Art 5.5 / IS 10430 | A = D^2(theta + cot theta), P = 2D(theta + cot theta) |
 
 **Book me mili arithmetic galtiyan (report me likhna, examiner ko pasand aata hai):**
@@ -100,4 +103,6 @@ pytest -q tests
 - Silt layer poore bed pe barabar maana gaya hai.
 - Silting ke baad capacity Manning se nikali hai, n ko design se calibrate karke.
 - Freeboard aur velocity ki limits IS 7112 aur IS 10430 ki tables se khud bharni hain.
+- Seepage: beech me koi offtake nahi, poori canal ka section ek hi, aur lining se sirf loss badalta hai, roughness nahi.
+  Table 3.9 me evaporation bhi shamil hai. Structures ke neeche ka seepage (Bligh, Khosla) shamil nahi.
 - Rouse number ke liye fall velocity: Ferguson and Church (2004).
