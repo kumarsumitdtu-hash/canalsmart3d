@@ -68,6 +68,7 @@ def header():
 .cs-head img{{position:absolute;inset:0;width:100%;height:100%;max-width:none}}
 .cs-head h1{{position:relative;margin:0;padding:18px 24px 0;color:#fff;font-size:2.1rem;line-height:1.2;font-weight:700}}
 .cs-head p{{position:relative;margin:2px 0 0;padding:0 24px;color:#d5e8ea;font-size:1rem;line-height:1.35}}
+@media (max-width:600px){{.cs-head h1{{font-size:1.7rem;padding-top:14px}}.cs-head p{{font-size:.92rem}}}}
 </style><div class="cs-head">{_img(svg, "", "")}
 <h1>CanalSmart 3D</h1><p>Design a canal section, then run it and watch silt cut its capacity.</p></div>"""
 

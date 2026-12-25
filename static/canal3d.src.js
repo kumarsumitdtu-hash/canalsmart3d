@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeModel } from './hydro.js';
 import { initPanel } from './panel.js';
+import * as P from './physics.js';
 
 const C = window.CANAL;
 const VE = C.ve;
@@ -208,6 +209,7 @@ const sun = new THREE.Vector3();
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene(); envScene.add(sky.clone());
 scene.fog = new THREE.Fog(0xc9d5dd, L0 * 1.2, L0 * 4.5);
+const airFog = { color: new THREE.Color(0xc9d5dd), near: scene.fog.near, far: scene.fog.far };
 const centreX = L0 * 0.4;
 const light = new THREE.DirectionalLight(0xfff1dc, 2.6);
 light.target.position.set(centreX, 0, 0);
@@ -243,13 +245,15 @@ function setSun(hour) {
   light.position.set(centreX + sun.x * 120, sun.y * 120, sun.z * 120);
   light.color.lerpColors(HIGH.sun, LOW.sun, warm); light.intensity = 2.6 - 0.9 * warm;
   hemi.intensity = 0.5 - 0.15 * warm;
-  scene.fog.color.lerpColors(HIGH.fog, t < 0.5 ? LOW.dawn : LOW.dusk, warm); renderer.setClearColor(scene.fog.color);
+  airFog.color.lerpColors(HIGH.fog, t < 0.5 ? LOW.dawn : LOW.dusk, warm);
   envStale = true;
 }
 function updateReflections(dt) {                     // a few times a second at most while the sun moves
   envAge += dt;
   if (!envStale || envAge < 0.12) return;
   const next = pmrem.fromScene(envScene); scene.environment = next.texture;
+  waterMat.envMap = next.texture;                     // its own copy, so its brightness can differ from the land's
+  if (!envMap) waterMat.needsUpdate = true;
   if (envMap) envMap.dispose();
   envMap = next; envAge = 0; envStale = false;
 }
@@ -320,9 +324,23 @@ const wn = waterNormals();
 const CLEAR = new THREE.Color(0x2c4a43), MUDDY = new THREE.Color(0x5e4a2e);
 const FACE_CLEAR = new THREE.Color(0x2f5d58), FACE_MUDDY = new THREE.Color(0x6b5536);
 const waterMat = new THREE.MeshPhysicalMaterial({
-  color: CLEAR.clone(), roughness: 0.06, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35),
-  transparent: true, opacity: 0.94, envMapIntensity: 0.9, clearcoat: 1.0, clearcoatRoughness: 0.08, side: THREE.DoubleSide,
+  color: CLEAR.clone(), roughness: 0.06, normalMap: wn, normalScale: new THREE.Vector2(0.25, 0.25),
+  transparent: true, opacity: 0.94, envMapIntensity: 0.4, ior: 1.33, specularIntensity: 1.0, side: THREE.DoubleSide,
 });
+// Ripple slopes are summed in the shader from the same list that heaves the float.
+const ripples = P.makeRipples(14);
+const rippleUniform = { value: ripples.map(() => new THREE.Vector4()) };
+waterMat.onBeforeCompile = (sh) => {
+  sh.uniforms.uRipple = rippleUniform;
+  sh.vertexShader = 'varying vec2 vChannel;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vChannel = uv * 6.0;');
+  sh.fragmentShader = `varying vec2 vChannel;\nuniform vec4 uRipple[${ripples.length}];\n` + sh.fragmentShader.replace('#include <normal_fragment_maps>',
+    THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
+      for (int i = 0; i < ${ripples.length}; i++) {
+        float ph = dot(uRipple[i].xy, vChannel) + uRipple[i].w;
+        float seen = 1.0 - smoothstep(0.8, 2.6, length(fwidth(uRipple[i].xy * vChannel)));   // drop ripples finer than a pixel
+        mapN.xy -= seen * uRipple[i].z * cos(ph) * normalize(uRipple[i].xy);
+      }`));
+};
 const waterFaceMat = new THREE.MeshPhysicalMaterial({
   color: FACE_CLEAR.clone(), transparent: true, opacity: 0.55, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false,
 });
@@ -348,6 +366,74 @@ function cutArea(lo, hi, k) {     // filled part of the section between two leve
   const ys = Array.from({ length: k }, (_, i) => lo + (hi - lo) * i / (k - 1)), xs = ys.map(model.half);
   return face([...xs.map((v) => -v).reverse(), ...xs], new Array(2 * k).fill(hi), [...ys.slice().reverse(), ...ys], 1);
 }
+// Water surface as one row of vertices per chainage, so a gate wave can run along it.
+const flow = P.makeCanalFlow({ model, S: C.S, length: L, maxDepth: 3 * BANK });
+const ROWS = 160, ACROSS = [-1, -0.5, 0, 0.5, 1], WAVE_SPEEDUP = 30;
+const rowS = Array.from({ length: ROWS + 1 }, (_, i) => L * Math.pow(i / ROWS, 1.5));      // finer near the cut
+const rowZ = new Float64Array(rowS.length).fill(-1);
+{
+  const idx = [], m = ACROSS.length, n = rowS.length * m, up = new Float32Array(n * 3);
+  for (let i = 0; i < ROWS; i++) for (let j = 0; j < m - 1; j++) { const a = i * m + j, b = a + m; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  for (let i = 0; i < n; i++) up[3 * i + 1] = 1;
+  const g = water.geometry; g.setIndex(idx);
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(up, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  water.frustumCulled = false;
+}
+const surfaceAt = (wl) => (wl > BANK ? BANK + 0.06 : wl);          // flood water spreads over the bank top
+function drawSurface(k) {
+  let moved = false;
+  rowS.forEach((s, i) => {
+    const target = flow.levelAt(s), next = rowZ[i] < 0 ? target : rowZ[i] + (target - rowZ[i]) * k;
+    if (Math.abs(next - rowZ[i]) > 1e-5) { rowZ[i] = next; moved = true; }
+  });
+  if (!moved) return;
+  const { position, uv } = water.geometry.attributes, m = ACROSS.length;
+  rowS.forEach((s, i) => {
+    const z = surfaceAt(rowZ[i]), half = rowZ[i] > BANK ? C.far : model.half(z);
+    ACROSS.forEach((f, j) => { position.setXYZ(i * m + j, ...world(s, f * half, z)); uv.setXY(i * m + j, s / 6, f * half / 6); });
+  });
+  position.needsUpdate = uv.needsUpdate = true;
+}
+const levelHere = (s) => {                                          // level as drawn
+  const x = ROWS * Math.pow(Math.max(0, Math.min(1, s / L)), 1 / 1.5), i = Math.min(ROWS - 1, Math.floor(x));
+  return rowZ[i] + (rowZ[i + 1] - rowZ[i]) * (x - i);
+};
+
+// Velocity over the section (log law), and its colours on the cut face.
+let field = null, fieldFor = null;
+const fieldMesh = cutMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, fog: false }), 'water');
+fieldMesh.visible = false; fieldMesh.position.x = -0.015;
+const RAMP = [0x0e3b47, 0x177e8f, 0x5fb3bd, 0xf2ead2].map((c) => new THREE.Color(c));
+function paintField(st, wl) {
+  const pos = [], col = [], idx = [], nx = 40, nz = 16, c = new THREE.Color(), top = Math.min(wl, BANK);
+  for (let j = 0; j <= nz; j++) {
+    const z = st.silt + (top - st.silt) * j / nz, half = model.half(z);
+    for (let i = 0; i <= nx; i++) {
+      const lat = half * (2 * i / nx - 1), t = 3 * clamp01(field.u(lat, z) / field.max), a = Math.min(2, Math.floor(t));
+      pos.push(...world(0, lat, z)); c.lerpColors(RAMP[a], RAMP[a + 1], t - a); col.push(c.r, c.g, c.b);
+      if (j < nz && i < nx) { const q = j * (nx + 1) + i; idx.push(q, q + 1, q + nx + 1, q + 1, q + nx + 2, q + nx + 1); }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  swap(fieldMesh, g);
+}
+let showField = false;
+const legend = document.getElementById('legend');
+function updateField(st) {
+  if (st !== fieldFor && Number.isFinite(st.wl)) {
+    field = P.velocityField(model, { wl: st.wl, silt: st.silt, V: st.V, R: st.R, S: C.S }); fieldFor = st;
+    if (showField) paintField(st, st.wl);
+    document.getElementById('legend-max').textContent = `${field.max.toFixed(2)} m/s`;
+  }
+  fieldMesh.visible = showField && !!field; legend.style.display = showField && cut.visible ? 'block' : 'none';
+}
+// Local velocity: the section's log law, scaled by how fast the gate wave has the water moving there.
+const currentAt = (s, lat, z) => (field ? field.u(lat, z) * Math.max(0, flow.velocityAt(s)) / fieldFor.V : 0);
+const surfaceSpeed = (s, lat) => currentAt(s, lat, Math.min(levelHere(s), fieldFor ? fieldFor.wl : 0));
+
 const shown = { silt: -1, wl: -1, muddy: 0 };
 function drawLevels(s, wl) {
   if (Math.abs(s - shown.silt) > 5e-4) {
@@ -358,15 +444,17 @@ function drawLevels(s, wl) {
     }
   }
   if (Math.abs(wl - shown.wl) > 5e-4 || Math.abs(s - shown.silt) > 5e-4) {
-    const over = wl > BANK, ww = over ? C.far : model.half(wl), z = over ? BANK + 0.06 : wl;
-    swap(water, strip([-ww, -ww * 0.5, 0, ww * 0.5, ww], new Array(5).fill(z), 6, 6));
     swap(waterFace, cutArea(s, Math.max(s + 0.001, Math.min(wl, BANK)), 24));
   }
   shown.silt = s; shown.wl = wl;
 }
 
 // Leaves and foam carried on the surface: fastest in mid-channel, slow along the banks.
-const DRIFT = 150, driftMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.07, 6).rotateX(-Math.PI / 2),
+function leafShape() {
+  const o = new THREE.Shape(); o.moveTo(-0.05, 0); o.quadraticCurveTo(0, 0.034, 0.05, 0); o.quadraticCurveTo(0, -0.034, -0.05, 0);
+  return new THREE.ShapeGeometry(o, 8).rotateX(-Math.PI / 2);
+}
+const DRIFT = 220, driftMesh = new THREE.InstancedMesh(leafShape(),
   new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide }), DRIFT);
 const drift = Array.from({ length: DRIFT }, (_, i) => {
   const leaf = i % 3 === 0;
@@ -375,15 +463,46 @@ const drift = Array.from({ length: DRIFT }, (_, i) => {
 });
 driftMesh.frustumCulled = false; scene.add(driftMesh);
 const driftObj = new THREE.Object3D();
-function moveDrift(dt, speed) {
-  const over = shown.wl > BANK, ww = over ? C.road[0] : model.half(shown.wl), z = over ? BANK + 0.06 : shown.wl;
+function moveDrift(dt) {
   drift.forEach((d, i) => {
-    d.s = (d.s + dt * speed * (0.45 + 0.7 * (1 - d.f * d.f))) % (L0 * 1.6);
-    driftObj.position.set(...world(d.s, d.f * ww, z)); driftObj.position.y += 0.015;
-    driftObj.rotation.y = d.a + d.s * 0.15; driftObj.scale.set(d.k * 1.5, 1, d.k); driftObj.updateMatrix();
+    const wl = levelHere(d.s), half = wl > BANK ? C.road[0] : model.half(wl);
+    d.s = (d.s + dt * surfaceSpeed(d.s, d.f * half)) % (L0 * 1.6);
+    driftObj.position.set(...world(d.s, d.f * half, surfaceAt(wl))); driftObj.position.y += 0.012;
+    driftObj.rotation.y = d.a; driftObj.scale.set(d.k * 1.5, 1, d.k); driftObj.updateMatrix();
     driftMesh.setMatrixAt(i, driftObj.matrix);
   });
   driftMesh.instanceMatrix.needsUpdate = true;
+}
+
+// Silt grains in the first stretch behind the cut: they settle at their fall velocity while
+// eddies lift them, and travel at the water speed of their own height. Drawn larger than life.
+const GRAINS = 3600, REACH = 26, fall = P.fallVelocity(C.dmm);
+const grains = Array.from({ length: GRAINS }, () => ({ s: Math.random() * REACH, f: 1.9 * Math.random() - 0.95, z: Math.random() }));
+const dot = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.arc(16, 16, 14, 0, 7); x.fill();
+  return new THREE.CanvasTexture(c);
+})();
+const grainGeo = new THREE.BufferGeometry(); grainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(GRAINS * 3), 3));
+const grainMesh = new THREE.Points(grainGeo, new THREE.PointsMaterial({ color: 0xd9a566, size: 0.03, sizeAttenuation: true, map: dot, alphaTest: 0.5 }));
+grainMesh.frustumCulled = false; scene.add(grainMesh);
+let grainsReady = false;
+function moveGrains(dt) {
+  if (!field) return;
+  const rounds = grainsReady ? 1 : 150, h = grainsReady ? dt : 0.15; grainsReady = true;     // start from a settled cloud
+  const p = grainGeo.attributes.position, flat = model.half(shown.silt);
+  grains.forEach((g, i) => {
+    const wl = Math.min(levelHere(g.s), BANK), lat = g.f * model.half(wl), bed = Math.abs(lat) <= flat ? shown.silt : Math.max(shown.silt, bedAt(lat)), depth = Math.max(0.02, wl - bed);
+    let z = g.z * depth;
+    if (h > 0) for (let r = 0; r < rounds; r++) z = P.grainStep(z, depth, fall, field.uStar, h);
+    g.z = z / depth;
+    if (dt > 0) {
+      g.s = (g.s + dt * currentAt(g.s, lat, bed + z)) % REACH;
+      g.f = Math.max(-0.97, Math.min(0.97, g.f + P.gauss() * Math.sqrt(0.3 * depth * field.uStar * dt) / model.half(wl)));
+    }
+    p.setXYZ(i, ...world(g.s, lat, bed + z));
+  });
+  p.needsUpdate = true;
 }
 
 // -------------------------------------------------------------- camera ----
@@ -411,6 +530,10 @@ const VIEWS = {
   },
   top: () => [V3(L0 * 0.35 - 0.1, span * 1.5 * wide(), centre(L0 * 0.35)[1]), V3(L0 * 0.35, 0, centre(L0 * 0.35)[1])],
 };
+VIEWS.under = () => {
+  const wl = Math.min(levelHere(2), BANK), z = shown.silt + 0.5 * (wl - shown.silt), a = world(1.5, 0, z), b = world(12, 0, z - 0.12 * (wl - shown.silt));
+  return [V3(...a), V3(...b)];
+};
 let tween = null, riding = false, rideS = 6;
 function goTo(name) {
   riding = name === 'ride'; controls.enabled = !riding;
@@ -435,11 +558,12 @@ else {
 controls.addEventListener('start', () => { tween = null; });
 
 // ------------------------------------------- float test (surface velocity) ----
-const RUN = { from: 5, to: 35, coef: 0.85 };       // 30 m run; mean V = 0.85 x surface V
+const RUN = { from: 6, to: 16, coef: 0.85 };       // 10 m between the poles; mean V = 0.85 x surface V
 const floatGroup = new THREE.Group(); floatGroup.visible = false; scene.add(floatGroup);
-const ball = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.16, span * 0.009), 24, 16),
-  new THREE.MeshStandardMaterial({ color: 0xe0651a, roughness: 0.5 }));
+const BALL = Math.max(0.16, span * 0.009);
+const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL, 24, 16), new THREE.MeshStandardMaterial({ color: 0xe0651a, roughness: 0.5 }));
 ball.castShadow = true; floatGroup.add(ball);
+const buoy = P.makeFloat(BALL);
 const poles = new THREE.Group(); poles.visible = false; scene.add(poles);
 for (const s of [RUN.from, RUN.to]) for (const sg of [-1, 1]) for (let i = 0; i < 6; i++) {
   const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.35, 10),
@@ -448,7 +572,23 @@ for (const s of [RUN.from, RUN.to]) for (const sg of [-1, 1]) for (let i = 0; i 
   seg.castShadow = true; poles.add(seg);
 }
 let run = null;
-function dropFloat() { run = { s: RUN.from, time: 0 }; floatGroup.visible = poles.visible = true; }
+// Released upstream of the first pole, so it is up to speed when the timing starts.
+function dropFloat() { buoy.release(1.5, levelHere(1.5) + 1.6); run = { time: 0, done: false }; floatGroup.visible = poles.visible = true; }
+function moveFloat(dt) {
+  if (!run) return;
+  const before = buoy.s, wl = surfaceAt(levelHere(buoy.s)), surface = wl + P.rippleHeight(ripples, buoy.s, 0);
+  buoy.step(dt, surface, surfaceSpeed(buoy.s, 0));
+  const [x, y, z] = world(buoy.s, 0, wl);
+  floatGroup.position.set(x, y + buoy.z - wl, z);
+  ball.rotation.z = -(buoy.s - 1.5) * 0.4;
+  if (!run.done && buoy.s > RUN.from) {
+    const enter = Math.max(before, RUN.from), leave = Math.min(buoy.s, RUN.to);
+    run.time += dt * (leave - enter) / Math.max(1e-9, buoy.s - before);
+    run.done = buoy.s >= RUN.to;
+    panel.floatReading(run.time, leave - RUN.from, run.done, RUN, flow.velocityAt(10));
+  }
+  if (buoy.s > L0 * 1.5) { run = null; floatGroup.visible = false; }
+}
 
 // ------------------------------------------------------- tap to inspect ----
 const ray = new THREE.Raycaster(), pin = document.getElementById('pin');
@@ -471,7 +611,7 @@ function describe(part, lat, z) {
   switch (part) {
     case 'water':
       if (st.overtopping && Math.abs(lat) > C.road[0]) return ['Flood water', 'Canal has spilled over its bank'];
-      return [`Water depth ${m2(Math.max(0, st.wl - top))}`, off];
+      return [`${currentAt(0, lat, Math.min(z, fieldFor ? fieldFor.wl : z)).toFixed(2)} m/s here`, `Water depth ${m2(Math.max(0, levelHere(0) - top))}, ${off}`];
     case 'silt': return [`Silt ${(100 * Math.max(0, st.silt - bed)).toFixed(0)} cm thick`, off];
     case 'canal': return [C.lined ? 'Concrete lining' : 'Earth side slope', `${m2(z)} above bed, ${off}`];
     case 'road': return ['Service road', `Bank top ${m2(BANK)} above bed`];
@@ -503,10 +643,14 @@ const tagWl = document.getElementById('tag-wl'), tagFsl = document.getElementByI
 const panel = initPanel({
   C, model, goTo, dropFloat,
   setHour: (hour) => { dawn = null; setSun(hour); try { sessionStorage.setItem(HOUR, hour); } catch { /* storage blocked */ } },
+  setField: (on) => { showField = on; if (on && field) paintField(fieldFor, fieldFor.wl); },
   setCutaway: (on) => { cut.visible = on; },
 });
 
 panel.showHour(DAY);
+const waveNote = document.getElementById('wave');
+let waveTime = 0;
+const MURK = new THREE.Color(0x4f6a55), SILTY = new THREE.Color(0x7a6440);
 
 function step(dt) {
   if (dawn !== null) {
@@ -518,32 +662,31 @@ function step(dt) {
   updateReflections(dt);
   if (!reduced) wind.value += dt;
   const st = panel.tick(dt);
-  // ease the drawn levels towards the computed ones
-  const k = reduced ? 1 : 1 - Math.exp(-dt * 9), wlT = Number.isFinite(st.wl) ? st.wl : BANK + 1;
-  drawLevels(shown.silt < 0 ? st.silt : shown.silt + (st.silt - shown.silt) * k,
-    shown.wl < 0 ? wlT : shown.wl + (wlT - shown.wl) * k);
+  // Silt and roughness settle the water at once; a change at the gate runs down the canal as a wave.
+  const k = reduced ? 1 : 1 - Math.exp(-dt * 9), first = shown.wl < 0;
+  flow.setBed(st.silt, st.n);
+  flow.setGate(st.Q, first || reduced || panel.isPlaying());
+  if (flow.isSettled()) { waveTime = 0; waveNote.style.display = 'none'; } else {
+    flow.step(dt * WAVE_SPEEDUP); waveTime += dt * WAVE_SPEEDUP;
+    waveNote.style.display = 'block';
+    waveNote.textContent = `Gate wave: ${Math.floor(waveTime / 60)} min ${Math.floor(waveTime % 60)} s, shown ${WAVE_SPEEDUP}× faster`;
+  }
+  drawSurface(k); updateField(st);
+  const here = levelHere(0);
+  drawLevels(first ? st.silt : shown.silt + (st.silt - shown.silt) * k, here);
   const muddy = st.v0ratio === null ? 0 : clamp01((1 - st.v0ratio) / 0.25);
   shown.muddy += (muddy - shown.muddy) * k;
   waterMat.color.lerpColors(CLEAR, MUDDY, shown.muddy); waterFaceMat.color.lerpColors(FACE_CLEAR, FACE_MUDDY, shown.muddy);
 
-  const speed = Number.isFinite(st.V) ? st.V : 0, level = Math.min(shown.wl, BANK + 0.06);
-  wn.offset.x -= dt * speed / 6;                     // one texture tile is 6 m
-  moveDrift(reduced ? 0 : dt, speed);
-  if (run) {
-    const surf = speed / RUN.coef, sim = dt * 5;      // shown five times faster than real
-    const left = (RUN.to - run.s) / surf;
-    const used = Math.min(sim, left);
-    run.s += surf * used; run.time += used;
-    floatGroup.position.set(...world(run.s, 0, level));
-    floatGroup.position.y += reduced ? 0 : 0.03 * Math.sin(run.time * 2);
-    const done = run.s >= RUN.to - 1e-6;
-    panel.floatReading(run.time, run.s - RUN.from, done, RUN);
-    if (done) run = null;
-  }
+  const live = reduced ? 0 : dt, mid = field ? surfaceSpeed(8, 0) : 0;
+  wn.offset.x -= live * mid / 6;                     // one texture tile is 6 m
+  P.advanceRipples(ripples, live, Math.max(0.05, here - shown.silt), mid);
+  ripples.forEach((r, i) => rippleUniform.value[i].set(r.kx, r.ky, r.slope, r.phase));
+  if (field) { moveDrift(live); moveGrains(live); moveFloat(dt); }
   if (riding) {
-    rideS += dt * Math.max(speed, 0.2) * 2;
+    rideS += dt * surfaceSpeed(rideS, 0);              // carried at the real surface speed
     if (rideS > L0 * 2.5) rideS = 6;
-    const a = world(rideS, 0, level), b = world(rideS + 14, 0, level);
+    const a = world(rideS, 0, surfaceAt(levelHere(rideS))), b = world(rideS + 14, 0, surfaceAt(levelHere(rideS + 14)));
     camera.position.set(a[0], a[1] + 1.3, a[2]); controls.target.set(b[0], b[1] + 0.6, b[2]); camera.lookAt(controls.target);
   } else {
     if (tween) {
@@ -555,6 +698,13 @@ function step(dt) {
     controls.update();
   }
   camera.updateMatrixWorld();
+  {   // below the surface, light fades within a few metres
+    const c = camera.position, spot = locate(c), under = c.x > 0 && spot.z < levelHere(c.x) && spot.z > bedAt(spot.lat) - 0.01 && Math.abs(spot.lat) < model.half(BANK);
+    if (under) { scene.fog.color.lerpColors(MURK, SILTY, shown.muddy); scene.fog.near = 0.5; scene.fog.far = 17; }
+    else { scene.fog.color.copy(airFog.color); scene.fog.near = airFog.near; scene.fog.far = airFog.far; }
+    sky.visible = haze.visible = !under;
+    renderer.setClearColor(scene.fog.color);
+  }
   if (pinAt) {
     const [a, b] = describe(pinAt.part, pinAt.lat, pinAt.z);
     pin.firstElementChild.textContent = a; pin.lastElementChild.textContent = b;
@@ -562,10 +712,10 @@ function step(dt) {
   place(pin, pinAt ? pinAt.point : null, !!pinAt);
   const front = cut.visible && camera.position.x < 0 && !riding;
   const at = (lat, z) => new THREE.Vector3(...world(-0.05, lat, z));
-  tagWl.textContent = st.overtopping ? 'Over the bank' : `Water ${m2(st.wl)}`;
+  tagWl.textContent = here > BANK ? 'Over the bank' : `Water ${m2(here)}`;
   tagSilt.textContent = `Silt ${(st.silt * 100).toFixed(0)} cm`;
   place(tagWl, at(0, Math.min(shown.wl, BANK)), front);
-  place(tagFsl, at(model.half(C.D), C.D), front && Math.abs(st.wl - C.D) > 0.04 * C.D);
+  place(tagFsl, at(model.half(C.D), C.D), front && Math.abs(here - C.D) > 0.04 * C.D);
   place(tagSilt, at(0, shown.silt / 2), front && st.silt >= 0.04 * C.D);
 }
 

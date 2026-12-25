@@ -9,9 +9,10 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
    - **Play years**: saal aage badhte hain, silt jamti hai, capacity ka graph banta hai. **Desilt** se safai, kharcha judta jaata hai.
      "Desilt by itself at the limit" se canal limit pe khud saaf hoti hai.
-   - **Drop a float**: 30 m ka float test. Mean velocity = 0.85 x surface velocity.
+   - **Drop a float**: 10 m ka float test. Float girta hai, dubki leta hai, phir paani ke saath behta hai. Mean velocity = 0.85 x surface velocity.
+   - **Velocity** tick karo to cut section pe velocity ka rang dikhta hai. **Underwater** view me silt ke daane dikhte hain.
    - Kisi bhi hisse pe tap karo to paani ki gehrai, silt ki motai ya level dikhega.
-   - 5 camera views: Overview, Section, On the bank, From above, Ride the flow.
+   - 6 camera views: Overview, Section, On the bank, From above, Ride the flow, Underwater.
    - **Time of day** slider se subah se shaam tak dhoop, saaye aur aasmaan badalte hain. Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
 2. **Design**: 6 canal types. Result, 2D section, step-by-step solution, code check, CSV download.
@@ -52,6 +53,18 @@ Browser me `http://localhost:8501` khulega.
   `.streamlit/config.toml` me bhi hain, to badalna ho to teeno me badlo.
 - `anim.py`: header aur Design tab ka animated section (SVG + CSS).
 - Computer me "reduce motion" on ho to animations band rehti hain.
+
+## 3D animation ki physics (`static/physics.js`)
+
+| Kya hilta hai | Kaunsa niyam | Test me kya check hota hai |
+| --- | --- | --- |
+| Gate badalne pe paani ki lehar | Saint-Venant equations (finite volume, HLL), 30x tez dikhayi | Normal depth pe rukti hai, volume conserve, speed = V + sqrt(gD) |
+| Paani ki velocity | Log law, u = (u*/k) ln(d/z0), mean = Manning V | Mean = V, surface coefficient 0.75 se 0.92 ke beech |
+| Silt ke daane | Fall velocity + turbulent mixing (random walk) | Rouse profile |
+| Lehrein | Gravity-capillary dispersion relation | Formula seedha use hota hai |
+| Float | Weight, buoyancy, drag, added mass | Aadha dooba tairta hai, surface speed pakadta hai |
+
+Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daane jamne se bed khud nahi badalta (bed silt slider ya Play years se badalta hai).
 
 ## Tests (book ke solved examples)
 

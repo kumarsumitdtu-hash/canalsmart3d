@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const KEY = 'canalsmart-live';
 const YEARS_PER_SECOND = 1.2, MAX_YEARS = 40;
 
-export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour }) {
+export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour, setField }) {
   const maxSilt = Math.floor(C.D * 70);              // cm, 70 % of design depth
   const s = { silt: C.silt0 || 0, nInc: 0, q: 100, rate: 5, nRate: 2, limit: 80, price: 250, auto: false, year: 0, playing: false, removed: 0, cost: 0, cleanings: 0 };
   // keep the operator's settings when a new design is loaded
@@ -52,6 +52,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour }) {
   $('desilt').addEventListener('click', desilt);
   $('reset').addEventListener('click', reset);
   $('float').addEventListener('click', dropFloat);
+  $('field').addEventListener('change', (e) => setField(e.target.checked));
   $('cut').addEventListener('change', (e) => setCutaway(e.target.checked));
   for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => {
     goTo(b.dataset.view);
@@ -110,6 +111,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour }) {
   refresh();
   return {
     current: () => st,
+    isPlaying: () => s.playing,
     showHour,
     tick(dt) {
       if (s.playing) {
@@ -124,11 +126,11 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour }) {
       drawBar(dt);
       return st;
     },
-    floatReading(time, dist, done, run) {
+    floatReading(time, dist, done, run, mean) {
       const el = $('float-out');
-      if (!done) { el.textContent = `${dist.toFixed(0)} m in ${time.toFixed(0)} s (shown 5× faster)`; return; }
+      if (!done) { el.textContent = `${dist.toFixed(1)} m in ${time.toFixed(1)} s`; return; }
       const surf = (run.to - run.from) / time;
-      el.textContent = `30 m in ${time.toFixed(1)} s: surface ${surf.toFixed(2)} m/s × ${run.coef} = mean ${(surf * run.coef).toFixed(2)} m/s`;
+      el.textContent = `${run.to - run.from} m in ${time.toFixed(1)} s: surface ${surf.toFixed(2)} m/s × ${run.coef} = ${(surf * run.coef).toFixed(2)} m/s. Manning gives ${mean.toFixed(2)} m/s.`;
     },
   };
 }

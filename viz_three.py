@@ -21,7 +21,7 @@ def _half(des, v):
     return float(des.section.half_width(v))
 
 
-def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5):
+def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5, d_mm=0.32):
     ground = 0.55 * des.D
     P = _profile(des, freeboard, ground, levee_top=3.5, levee_slope=1.5, apron=40.0)
     width = 2 * _half(des, des.D + freeboard)
@@ -37,7 +37,7 @@ def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5):
         outer=dict(y=oy.tolist(), z=oz.tolist()), bank=P["bank"], ground=ground, far=P["far"],
         face=dict(y=fy.tolist(), top=fz.tolist(), bot=[base] * len(fz)),
         # hydraulics, for static/hydro.js
-        D=des.D, S=des.S, n=des.n, Q=des.Q, V=des.V, freeboard=freeboard,
+        D=des.D, S=des.S, n=des.n, Q=des.Q, V=des.V, freeboard=freeboard, dmm=d_mm,
         m=None if lined else des.extra.get("m", 1.0),
         secY=np.asarray(des.section.y).tolist(), secX=np.asarray(des.section.x).tolist(),
     )

@@ -133,7 +133,7 @@ def live_tab(des, freeboard, lined, d_mm):
     with st.popover("View settings"):
         curved = st.toggle("Curved canal reach", True)
         ve = st.select_slider("Vertical exaggeration", [1.0, 1.5, 2.0, 3.0], 1.5)
-    st.iframe(viz_three.html(viz_three.scene_data(des, freeboard, lined, curved, ve)), height="content",
+    st.iframe(viz_three.html(viz_three.scene_data(des, freeboard, lined, curved, ve, d_mm)), height="content",
               alt="Live 3D canal with silt, flow and roughness controls")
     rn = h.rouse_number(d_mm, des.section.props(des.D)[2], des.S)
     st.caption(f"Heights are drawn {ve:g} times larger than widths. Rouse number at design flow is {rn:.2f}. "
@@ -402,12 +402,17 @@ with tabs[6]:
   design-calibrated n, optionally increased for bed forms and weeds
 - Sediment transport mode: Rouse number w / (0.4 u*), fall velocity by Ferguson and Church (2004)
 - Live canal: the same Manning model runs in the browser and is tested against the Python one
-- Float test: mean velocity taken as 0.85 of the surface velocity
+- Gate wave: Saint-Venant equations, finite volumes with HLL fluxes, shown 30 times faster than real
+- Velocity in the section: log law of the wall, with its mean set to the Manning velocity
+- Silt grains: fall velocity against turbulent mixing (random walk), which gives the Rouse profile
+- Surface ripples: gravity-capillary dispersion relation, carried by the current
+- Float: weight, buoyancy, drag and added mass; mean velocity taken as 0.85 of the surface velocity
 - Economics of lining: Garg eqs 5.1 to 5.4
 
 **Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 5.1 (B/C ratio), 5.2 (unlined and lined
 section). See `tests/test_hydraulics.py`.
 
-**Limits of this model**: 1D uniform flow, uniform silt layer, no unsteady flow or CFD. Limit values for code checks
+**Limits of this model**: 1D uniform flow, uniform silt layer, no CFD. Unsteady flow appears only in the 3D
+gate wave. Limit values for code checks
 must be taken from IS 7112 and IS 10430.
 """)
