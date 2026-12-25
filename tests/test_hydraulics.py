@@ -108,3 +108,9 @@ def test_silting_reduces_capacity_and_raises_level():
 
 def test_silt_factor_standard():
     assert close(h.silt_factor(0.32), 1.0, 0.01)
+
+
+def test_rect_design_ratio():
+    for Q in (0.5, 10, 500):
+        d = h.rect_design_ratio(Q, 1 / 5000, 0.015, 2.0)
+        assert close(d.B, 2 * d.D, 0.02)

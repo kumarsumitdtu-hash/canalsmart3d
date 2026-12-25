@@ -1,0 +1,9 @@
+{
+  "name": "canalsmart3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild static/canal3d.src.js --bundle --minify --format=iife --outfile=static/canal3d.bundle.js"
+  },
+  "devDependencies": { "esbuild": "^0.25.0", "three": "0.170.0" }
+}

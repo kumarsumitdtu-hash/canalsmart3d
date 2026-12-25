@@ -202,7 +202,7 @@ def kennedy_given_slope(Q, S, m, n_kutter, z=0.5):
         if vals[i] > 0 and vals[i + 1] <= 0:
             idx = i
     if idx is None:
-        raise ValueError("Is bed slope pe Kennedy section nahi banta (V kabhi V0 ke barabar nahi hota). Slope steep karo (jaise 1 in 4000 ya 1 in 3000) ya CVR m kam karo.")
+        raise ValueError("No Kennedy section exists for this bed slope, because V never reaches V0. Try a steeper slope, such as 1 in 4000 or 1 in 3000, or a lower m.")
     D = _bisect(f, grid[idx], grid[idx + 1])
     B, V0, A = b_of(D)
     P = B + 2 * D * math.sqrt(1 + z * z)
@@ -318,6 +318,12 @@ def rect_design(Q, S, n, B):
     steps = [f"Rectangular section, B = {B} m, Manning n = {n}",
              f"Normal depth solved: D = {D:.2f} m, V = {Q/A:.2f} m/s"]
     return Design("Rectangular (RCC)", sec, Q, D, S, n, Q / A, steps)
+
+
+def rect_design_ratio(Q, S, n, ratio=2.0):
+    """Rectangular section with a chosen B/D."""
+    B = _bisect(lambda b: b - ratio * normal_depth(rectangle(b), Q, n, S), 0.5, 100.0, iters=40)
+    return rect_design(Q, S, n, round(B, 2))
 
 
 # ---------------------------------------------------------------------------

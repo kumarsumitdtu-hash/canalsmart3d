@@ -1,8 +1,11 @@
-// CanalSmart 3D - realistic canal renderer (Three.js, PBR, procedural textures).
-// Reads geometry from window.CANAL (built in Python from the hydraulic design).
+// CanalSmart 3D - realistic canal renderer with live controls (Three.js, PBR, procedural textures).
+// Reads the design from window.CANAL (built in viz_three.py). Silt, water and
+// readouts are recomputed here with hydro.js, so nothing reloads while you drag.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { makeModel } from './hydro.js';
+import { initPanel } from './panel.js';
 
 const C = window.CANAL;
 const VE = C.ve;
@@ -185,9 +188,9 @@ function face(lat, ztop, zbot, tile) {
 }
 
 // ---------------------------------------------------------------- scene ----
-const host = document.getElementById('app');
-const W = host.clientWidth || window.innerWidth, Hh = host.clientHeight || window.innerHeight;
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const host = document.getElementById('stage');
+const W = host.clientWidth || 800, Hh = host.clientHeight || 480;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(W, Hh);
 renderer.setClearColor(0xc9d5dd);
@@ -223,13 +226,13 @@ const M = { grass: grassMat(), soil: soilMat(), concrete: concreteMat(), road: r
 const add = (g, m, recv = true, cast = true) => { const o = new THREE.Mesh(g, m); o.receiveShadow = recv; o.castShadow = cast; scene.add(o); return o; };
 
 // canal body
-add(strip(C.inner.y, C.inner.z, C.lined ? 3.0 : 4.0, C.lined ? 3.0 : 4.0), C.lined ? M.concrete : M.soil);
+add(strip(C.inner.y, C.inner.z, C.lined ? 3.0 : 4.0, C.lined ? 3.0 : 4.0), C.lined ? M.concrete : M.soil).userData.part = 'canal';
 for (const sg of [-1, 1]) {
   const ry = C.road.map((v) => sg * v).sort((a, b) => a - b);
-  add(strip(ry, [C.bank, C.bank], 5, 4), M.road);
+  add(strip(ry, [C.bank, C.bank], 5, 4), M.road).userData.part = 'road';
   const oy = C.outer.y.map((v) => sg * v), oz = C.outer.z.slice();
   if (sg < 0) { oy.reverse(); oz.reverse(); }
-  add(strip(oy, oz, 6, 6), M.grass);
+  add(strip(oy, oz, 6, 6), M.grass).userData.part = 'ground';
 }
 // fields on both sides, running with the reach (under the wide aprons)
 {
@@ -241,14 +244,9 @@ for (const sg of [-1, 1]) {
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(L, FW), fm);
     pl.rotation.x = -Math.PI / 2;
     pl.position.set(L / 2, C.ground * VE - 0.04, sg * (AMP + C.far - 6 + FW / 2));
-    pl.receiveShadow = true; scene.add(pl);
+    pl.receiveShadow = true; pl.userData.part = 'ground'; scene.add(pl);
   }
 }
-// silt
-if (C.silt > 0) {
-  add(strip([-C.siltHalf, C.siltHalf], [C.silt, C.silt], 3, 3), M.silt);
-}
-
 // grass blades on banks and near fields (instanced)
 {
   const blade = new THREE.PlaneGeometry(0.05, 0.32, 1, 2); blade.translate(0, 0.16, 0);
@@ -275,55 +273,227 @@ if (C.silt > 0) {
   inst.castShadow = false; inst.receiveShadow = true; scene.add(inst);
 }
 
-// water
-let water = null; const wn = waterNormals();
-if (C.wl !== null) {
-  const ww = C.waterHalf;
-  wn.repeat.set(1, 1);
-  const wcol = C.slow ? 0x5e4a2e : 0x2c4a43;
-  const wm = new THREE.MeshPhysicalMaterial({
-    color: wcol, roughness: 0.06, metalness: 0.0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35),
-    transparent: true, opacity: 0.94, envMapIntensity: 0.9, clearcoat: 1.0, clearcoatRoughness: 0.08, side: THREE.DoubleSide,
-  });
-  water = add(strip([-ww, -ww * 0.5, 0, ww * 0.5, ww], new Array(5).fill(C.wl), 6, 6), wm, true, false);
-  if (C.cutaway) {
-    const fm = new THREE.MeshPhysicalMaterial({ color: C.slow ? 0x6b5536 : 0x2f5d58, transparent: true, opacity: 0.55, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false });
-    add(face(C.waterFace.y, C.waterFace.top, C.waterFace.bot, 1), fm, false, false);
+// ------------------------------------------------- water and silt (live) ----
+const model = makeModel(C);
+const BANK = C.bank, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wn = waterNormals();
+const CLEAR = new THREE.Color(0x2c4a43), MUDDY = new THREE.Color(0x5e4a2e);
+const FACE_CLEAR = new THREE.Color(0x2f5d58), FACE_MUDDY = new THREE.Color(0x6b5536);
+const waterMat = new THREE.MeshPhysicalMaterial({
+  color: CLEAR.clone(), roughness: 0.06, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35),
+  transparent: true, opacity: 0.94, envMapIntensity: 0.9, clearcoat: 1.0, clearcoatRoughness: 0.08, side: THREE.DoubleSide,
+});
+const waterFaceMat = new THREE.MeshPhysicalMaterial({
+  color: FACE_CLEAR.clone(), transparent: true, opacity: 0.55, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false,
+});
+const water = add(new THREE.BufferGeometry(), waterMat, true, false); water.userData.part = 'water';
+const silt = add(new THREE.BufferGeometry(), M.silt); silt.userData.part = 'silt';
+const cut = new THREE.Group(); scene.add(cut);
+const cutMesh = (g, m, part) => { const o = new THREE.Mesh(g, m); o.userData.part = part; cut.add(o); return o; };
+const waterFace = cutMesh(new THREE.BufferGeometry(), waterFaceMat, 'water');
+const siltFace = cutMesh(new THREE.BufferGeometry(), M.silt, 'silt');
+cutMesh(face(C.face.y, C.face.top, C.face.bot, 2.5), M.strata, 'earth').receiveShadow = true;
+const cutLine = (lat, z, color, dashed) => {
+  const g = new THREE.BufferGeometry().setFromPoints(lat.map((y, j) => new THREE.Vector3(...world(-0.02, y, z[j]))));
+  const l = new THREE.Line(g, dashed ? new THREE.LineDashedMaterial({ color, dashSize: 0.3, gapSize: 0.18 })
+    : new THREE.LineBasicMaterial({ color }));
+  if (dashed) l.computeLineDistances();
+  cut.add(l);
+};
+cutLine(C.inner.y, C.inner.z, C.lined ? 0xdedcd6 : 0x3b2a1a, false);
+{ const x = model.half(C.D); cutLine([-x, x], [C.D, C.D], 0xffffff, true); }   // design water level
+
+function swap(mesh, geometry) { mesh.geometry.dispose(); mesh.geometry = geometry; }
+function cutArea(lo, hi, k) {     // filled part of the section between two levels
+  const ys = Array.from({ length: k }, (_, i) => lo + (hi - lo) * i / (k - 1)), xs = ys.map(model.half);
+  return face([...xs.map((v) => -v).reverse(), ...xs], new Array(2 * k).fill(hi), [...ys.slice().reverse(), ...ys], 1);
+}
+const shown = { silt: -1, wl: -1, muddy: 0 };
+function drawLevels(s, wl) {
+  if (Math.abs(s - shown.silt) > 5e-4) {
+    silt.visible = siltFace.visible = s > 0.002;
+    if (silt.visible) {
+      const x = model.half(s);
+      swap(silt, strip([-x, x], [s, s], 3, 3)); swap(siltFace, cutArea(0, s, 16));
+    }
   }
+  if (Math.abs(wl - shown.wl) > 5e-4 || Math.abs(s - shown.silt) > 5e-4) {
+    const over = wl > BANK, ww = over ? C.far : model.half(wl), z = over ? BANK + 0.06 : wl;
+    swap(water, strip([-ww, -ww * 0.5, 0, ww * 0.5, ww], new Array(5).fill(z), 6, 6));
+    swap(waterFace, cutArea(s, Math.max(s + 0.001, Math.min(wl, BANK)), 24));
+  }
+  shown.silt = s; shown.wl = wl;
 }
 
-// cut-away front face
-if (C.cutaway) {
-  add(face(C.face.y, C.face.top, C.face.bot, 2.5), M.strata, true, false);
-  if (C.silt > 0) add(face(C.siltFace.y, C.siltFace.top, C.siltFace.bot, 1.0), M.silt, false, false);
-  {   // boundary line on the cut (lining or bed)
-    const lm = new THREE.LineBasicMaterial({ color: C.lined ? 0xdedcd6 : 0x3b2a1a });
-    const pts = C.inner.y.map((y, j) => new THREE.Vector3(...world(-0.01, y, C.inner.z[j])));
-    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm));
-  }
-}
-
-// ---------------------------------------------------------------- camera ---
+// -------------------------------------------------------------- camera ----
 const camera = new THREE.PerspectiveCamera(40, W / Hh, 0.1, 5000);
 const span = 2 * (C.road[1] + 6);
-camera.position.set(-span * 0.55, span * 0.27 + C.bank * VE, -span * 0.72);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(L0 * 0.3, C.D * VE * 0.15, 0);
-controls.maxPolarAngle = Math.PI * 0.49; controls.enableDamping = true; controls.update();
+controls.maxPolarAngle = Math.PI * 0.49; controls.enableDamping = true;
+controls.minDistance = 1.5; controls.maxDistance = span * 4;
+// The page scrolls past the canal until it has been clicked.
+controls.enableZoom = false;
+renderer.domElement.addEventListener('pointerdown', () => { controls.enableZoom = true; });
+renderer.domElement.addEventListener('pointerleave', () => { controls.enableZoom = false; });
 
-// overlay
-const ov = document.getElementById('overlay');
-if (ov) ov.innerHTML = C.overlay;
+const wide = () => Math.max(1, 1.5 / camera.aspect);       // step back on narrow screens
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const VIEWS = {
+  overview: () => [V3(-span * 0.55 * wide(), span * 0.27 * wide() + BANK * VE, -span * 0.72 * wide()), V3(L0 * 0.3, C.D * VE * 0.15, 0)],
+  section: () => {
+    const [, y0] = centre(0);
+    return [V3(-(C.road[0] * 2 + 3) * 1.15 * wide(), BANK * VE * 1.6, y0), V3(0, BANK * VE * 0.35, y0)];
+  },
+  bank: () => {
+    const lat = (C.road[0] + C.road[1]) / 2, a = world(4, -lat, BANK), b = world(24, 0, C.D * 0.6);
+    return [V3(a[0], a[1] + 1.7, a[2]), V3(...b)];
+  },
+  top: () => [V3(L0 * 0.35 - 0.1, span * 1.5 * wide(), centre(L0 * 0.35)[1]), V3(L0 * 0.35, 0, centre(L0 * 0.35)[1])],
+};
+let tween = null, riding = false, rideS = 6;
+function goTo(name) {
+  riding = name === 'ride'; controls.enabled = !riding;
+  if (riding) { tween = null; rideS = 6; return; }
+  const [p, t] = VIEWS[name]();
+  if (reduced) { camera.position.copy(p); controls.target.copy(t); return; }
+  tween = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, k: 0 };
+}
+{ const [p, t] = VIEWS.overview(); camera.position.copy(p); controls.target.copy(t); controls.update(); }
+controls.addEventListener('start', () => { tween = null; });
 
-window.addEventListener('resize', () => {
-  const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+// ------------------------------------------- float test (surface velocity) ----
+const RUN = { from: 5, to: 35, coef: 0.85 };       // 30 m run; mean V = 0.85 x surface V
+const floatGroup = new THREE.Group(); floatGroup.visible = false; scene.add(floatGroup);
+const ball = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.16, span * 0.009), 24, 16),
+  new THREE.MeshStandardMaterial({ color: 0xe0651a, roughness: 0.5 }));
+ball.castShadow = true; floatGroup.add(ball);
+const poles = new THREE.Group(); poles.visible = false; scene.add(poles);
+for (const s of [RUN.from, RUN.to]) for (const sg of [-1, 1]) for (let i = 0; i < 6; i++) {
+  const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.35, 10),
+    new THREE.MeshStandardMaterial({ color: i % 2 ? 0xf4f4f0 : 0xc0271d }));
+  const p = world(s, sg * (C.road[0] + 0.3), BANK); seg.position.set(p[0], p[1] + 0.175 + i * 0.35, p[2]);
+  seg.castShadow = true; poles.add(seg);
+}
+let run = null;
+function dropFloat() { run = { s: RUN.from, time: 0 }; floatGroup.visible = poles.visible = true; }
+
+// ------------------------------------------------------- tap to inspect ----
+const ray = new THREE.Raycaster(), pin = document.getElementById('pin');
+let pinAt = null, down = null;
+const m2 = (v) => v.toFixed(2) + ' m';
+function locate(p) {              // world point -> chainage and offset from the centreline
+  let s = p.x;
+  for (let i = 0; i < 6; i++) { const [, y0, nx, ny] = centre(s); s = p.x - ((p.z - y0) / ny) * nx; }
+  const [, y0, , ny] = centre(s);
+  return { lat: (p.z - y0) / ny, z: p.y / VE };
+}
+function bedAt(lat) {            // canal boundary level at an offset
+  const a = Math.abs(lat); let lo = 0, hi = BANK;
+  if (model.half(0) >= a) return 0;
+  for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (model.half(mid) < a) lo = mid; else hi = mid; }
+  return hi;
+}
+function describe(part, lat, z) {
+  const st = panel.current(), off = `${m2(Math.abs(lat))} from centre`, bed = bedAt(lat), top = Math.max(bed, st.silt);
+  switch (part) {
+    case 'water':
+      if (st.overtopping && Math.abs(lat) > C.road[0]) return ['Flood water', 'Canal has spilled over its bank'];
+      return [`Water depth ${m2(Math.max(0, st.wl - top))}`, off];
+    case 'silt': return [`Silt ${(100 * Math.max(0, st.silt - bed)).toFixed(0)} cm thick`, off];
+    case 'canal': return [C.lined ? 'Concrete lining' : 'Earth side slope', `${m2(z)} above bed, ${off}`];
+    case 'road': return ['Service road', `Bank top ${m2(BANK)} above bed`];
+    case 'earth': return ['Soil below the canal', z >= 0 ? `${m2(z)} above bed level` : `${m2(-z)} below bed level`];
+    default: return ['Natural ground', `${m2(C.ground)} above canal bed`];
+  }
+}
+renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - r.left) / r.width - 1, 1 - 2 * (e.clientY - r.top) / r.height), camera);
+  const hit = ray.intersectObjects(scene.children, true)
+    .find((h) => h.object.userData.part && h.object.visible && (cut.visible || h.object.parent !== cut));
+  if (!hit) { pinAt = null; return; }
+  const { lat, z } = locate(hit.point);
+  pinAt = { point: hit.point.clone(), part: hit.object.userData.part, lat, z };
 });
-let t0 = performance.now();
-function loop() {
-  const t = (performance.now() - t0) / 1000;
-  wn.offset.set(-t * 0.05 * C.flow, Math.sin(t * 0.3) * 0.01);
-  controls.update(); renderer.render(scene, camera);
+const project = (v) => { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * host.clientWidth, y: (1 - p.y) / 2 * host.clientHeight, ok: p.z < 1 }; };
+function place(el, v, show) {
+  const p = show ? project(v) : null;
+  const ok = p && p.ok && p.x > 0 && p.x < host.clientWidth && p.y > 0 && p.y < host.clientHeight;
+  el.style.display = ok ? 'block' : 'none';
+  if (ok) el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+}
+const tagWl = document.getElementById('tag-wl'), tagFsl = document.getElementById('tag-fsl'), tagSilt = document.getElementById('tag-silt');
+
+// ---------------------------------------------------------------- loop ----
+const panel = initPanel({
+  C, model, goTo, dropFloat,
+  setCutaway: (on) => { cut.visible = on; },
+});
+
+function step(dt) {
+  const st = panel.tick(dt);
+  // ease the drawn levels towards the computed ones
+  const k = reduced ? 1 : 1 - Math.exp(-dt * 9), wlT = Number.isFinite(st.wl) ? st.wl : BANK + 1;
+  drawLevels(shown.silt < 0 ? st.silt : shown.silt + (st.silt - shown.silt) * k,
+    shown.wl < 0 ? wlT : shown.wl + (wlT - shown.wl) * k);
+  const muddy = st.v0ratio === null ? 0 : clamp01((1 - st.v0ratio) / 0.25);
+  shown.muddy += (muddy - shown.muddy) * k;
+  waterMat.color.lerpColors(CLEAR, MUDDY, shown.muddy); waterFaceMat.color.lerpColors(FACE_CLEAR, FACE_MUDDY, shown.muddy);
+
+  const speed = Number.isFinite(st.V) ? st.V : 0, level = Math.min(shown.wl, BANK + 0.06);
+  wn.offset.x -= dt * speed / 6;                     // one texture tile is 6 m
+  if (run) {
+    const surf = speed / RUN.coef, sim = dt * 5;      // shown five times faster than real
+    const left = (RUN.to - run.s) / surf;
+    const used = Math.min(sim, left);
+    run.s += surf * used; run.time += used;
+    floatGroup.position.set(...world(run.s, 0, level));
+    floatGroup.position.y += reduced ? 0 : 0.03 * Math.sin(run.time * 2);
+    const done = run.s >= RUN.to - 1e-6;
+    panel.floatReading(run.time, run.s - RUN.from, done, RUN);
+    if (done) run = null;
+  }
+  if (riding) {
+    rideS += dt * Math.max(speed, 0.2) * 2;
+    if (rideS > L0 * 2.5) rideS = 6;
+    const a = world(rideS, 0, level), b = world(rideS + 14, 0, level);
+    camera.position.set(a[0], a[1] + 1.3, a[2]); controls.target.set(b[0], b[1] + 0.6, b[2]); camera.lookAt(controls.target);
+  } else {
+    if (tween) {
+      tween.k = Math.min(1, tween.k + dt / 0.9);
+      const e = 1 - Math.pow(1 - tween.k, 3);
+      camera.position.lerpVectors(tween.p0, tween.p, e); controls.target.lerpVectors(tween.t0, tween.t, e);
+      if (tween.k >= 1) tween = null;
+    }
+    controls.update();
+  }
+  camera.updateMatrixWorld();
+  if (pinAt) {
+    const [a, b] = describe(pinAt.part, pinAt.lat, pinAt.z);
+    pin.firstElementChild.textContent = a; pin.lastElementChild.textContent = b;
+  }
+  place(pin, pinAt ? pinAt.point : null, !!pinAt);
+  const front = cut.visible && camera.position.x < 0 && !riding;
+  const at = (lat, z) => new THREE.Vector3(...world(-0.05, lat, z));
+  tagWl.textContent = st.overtopping ? 'Over the bank' : `Water ${m2(st.wl)}`;
+  tagSilt.textContent = `Silt ${(st.silt * 100).toFixed(0)} cm`;
+  place(tagWl, at(0, Math.min(shown.wl, BANK)), front);
+  place(tagFsl, at(model.half(C.D), C.D), front && Math.abs(st.wl - C.D) > 0.04 * C.D);
+  place(tagSilt, at(0, shown.silt / 2), front && st.silt >= 0.04 * C.D);
+}
+
+new ResizeObserver(() => {
+  const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}).observe(host);
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
+  if (!window.CANAL_HOLD && host.clientWidth) { step(dt); renderer.render(scene, camera); }
   requestAnimationFrame(loop);
 }
-loop();
-window.CANAL_READY = true;
+requestAnimationFrame(loop);
+window.CANAL_STEP = (dt, draw = true) => { step(dt); if (draw) renderer.render(scene, camera); };   // lets tests advance the clock

@@ -5,15 +5,20 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
 
 ## Kya kya hai (7 tabs)
 
-1. **Design**: 6 canal types (Lacey, Kennedy slope-known, Kennedy B/D-known, lined triangular,
-   lined trapezoidal, rectangular RCC). Result, 2D section, step-by-step solution, code check panel, CSV download.
-2. **3D + silting simulator**: realistic 3D (Three.js): asli aasmaan aur dhoop, shadows, PBR textures (ghaas, mitti, concrete lining with joints, kachha service road), reflective lehron wala paani, cut-away cross-section, overlay me live values. "Engineering (axes)" mode me Plotly 3D with axes. Toggles: curved/straight, cut-away, vertical exaggeration. Silt thickness aur roughness ke sliders se 3D me silt layer aur paani ka level
-   live badalta hai. 8 indicators: capacity, water level rise, freeboard, n, velocity, Kennedy V/V0,
-   Rouse number (silt kaise bahta hai), desilting volume aur cost.
-3. **Compare canal types**: same Q aur slope pe sab types, "capacity loss vs silt" graph.
-4. **Soil type effect**: Garg Table 4.6 ki har mitti ke liye Lacey design, loss graph, sections overlay, Rouse chart.
+1. **Live canal**: 3D canal ke saath hi controls. Silt, chhoda gaya paani aur roughness ke sliders se paani ka level,
+   capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
+   - **Play years**: saal aage badhte hain, silt jamti hai, capacity ka graph banta hai. **Desilt** se safai, kharcha judta jaata hai.
+     "Desilt by itself at the limit" se canal limit pe khud saaf hoti hai.
+   - **Drop a float**: 30 m ka float test. Mean velocity = 0.85 x surface velocity.
+   - Kisi bhi hisse pe tap karo to paani ki gehrai, silt ki motai ya level dikhega.
+   - 5 camera views: Overview, Section, On the bank, From above, Ride the flow.
+   - Report ke liye axes wale figures ka toggle neeche hai.
+2. **Design**: 6 canal types. Result, 2D section, step-by-step solution, code check, CSV download.
+   Sidebar ke **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
+3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
+4. **Soil type effect**: Garg Table 4.6 ki mitti chuno, uski Lacey canal baaki ke upar highlight hoti hai.
 5. **Silting over time**: silting rate se capacity vs saal, aur kab desilting chahiye.
-6. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio (default = Example 5.1).
+6. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio aur break-even lining cost (default = Example 5.1).
 7. **About**: methods aur limitations.
 
 ## Apne laptop pe kaise chalayein
@@ -32,10 +37,10 @@ Browser me `http://localhost:8501` khulega.
 
 ## Realistic 3D kaise bana hai
 
-- `static/canal3d.bundle.js` me Three.js aur hamara renderer ek file me hai. Internet ya Node.js ki zaroorat nahi.
-- Source code: `static/canal3d.src.js`. Badalna ho to Node.js se dobara bundle karo:
-  `npm install three@0.170.0 esbuild` aur
-  `npx esbuild canal3d.src.js --bundle --minify --format=iife --outfile=canal3d.bundle.js`
+- `static/canal3d.bundle.js` me Three.js aur hamara renderer ek file me hai. App chalane ke liye Node.js ki zaroorat nahi.
+- Source: `static/canal3d.src.js` (3D), `panel.js` (controls), `hydro.js` (hydraulics), `live.html` (page).
+  Inme se koi `.js` file badalne ke baad `npm install` aur `npm run build` chalao.
+- `hydro.js` wahi Manning model hai jo `hydraulics.py` me hai. `tests/test_live_model.py` dono ke answers milata hai (Node.js chahiye).
 - Saare textures (ghaas, mitti, concrete, road, silt, paani ki lehrein) code se bante hain, koi image file nahi.
 - Geometry Python (`viz_three.py`) hydraulic design se banata hai, isliye 3D hamesha design ke exact section se match karta hai.
 - Browser me WebGL chahiye (Chrome, Edge, Firefox sab me hota hai).
