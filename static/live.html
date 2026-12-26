@@ -12,8 +12,6 @@ button:hover{border-color:var(--water);color:var(--water)}
 #views button[data-view]{position:relative}
 #views button[aria-pressed=true]{z-index:2;background:none;border-color:transparent;color:#fff}
 #pill{position:absolute;z-index:1;left:0;top:0;width:0;height:0;border-radius:4px;background:var(--deep);pointer-events:none}
-.try{display:grid;grid-template-columns:1fr 1fr;gap:6px}.try span{grid-column:1/-1}
-.try button{padding:5px 6px;font-size:13px}
 .grip{position:absolute;z-index:1;left:0;top:0;display:none;width:0;height:0;touch-action:none;user-select:none;-webkit-user-select:none}
 .grip i{position:absolute;left:-15px;top:-15px;width:30px;height:30px;border-radius:50%;border:2px solid #fff;background:var(--water);box-shadow:0 1px 5px rgba(0,0,0,.45);cursor:ns-resize}
 .grip i::after{content:"";position:absolute;inset:6px 9px;background:#fff;clip-path:polygon(50% 0,100% 36%,0 36%,0 64%,100% 64%,50% 100%,0 64%,0 36%)}
@@ -106,10 +104,6 @@ details label{margin-top:8px}
       <div><dt>Silt to remove</dt><dd><span id="r-vol"></span><small id="r-vol2"></small></dd></div>
     </dl>
     <hr>
-    <div class="try main"><span>Try a situation</span>
-      <button data-try="clean">Clean canal</button><button data-try="neglect">5 years, no cleaning</button>
-      <button data-try="weeds">Full of weeds</button><button data-try="surge">30% extra water</button>
-    </div>
     <label class="s main"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
     <label class="s main"><span>Water released</span><span id="q-v"></span><input type="range" id="q" min="10" max="150" step="1"></label>
     <label class="s main"><span>Extra roughness, weeds</span><span id="nInc-v"></span><input type="range" id="nInc" min="0" max="60" step="1"></label>

@@ -28,9 +28,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
 
   $('silt').max = maxSilt;
   const bind = (id, key, fn) => $(id).addEventListener('input', (e) => { s[key] = +e.target.value; if (fn) fn(); dirty = true; });
-  let moving = null;
-  const manual = () => { moving?.stop(); pause(); };
-  bind('silt', 'silt', manual); bind('nInc', 'nInc', manual); bind('q', 'q', () => moving?.stop());
+  bind('silt', 'silt', pause); bind('nInc', 'nInc', pause); bind('q', 'q');
   bind('rate', 'rate'); bind('nRate', 'nRate'); bind('limit', 'limit'); bind('price', 'price');
   $('auto').addEventListener('change', (e) => { s.auto = e.target.checked; dirty = true; });
 
@@ -53,35 +51,20 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     vol: rolling($('r-vol'), (v) => `${Math.round(v).toLocaleString('en-IN')} m³/km`), cost: rolling($('r-vol2'), (v) => `₹${(v / 1e5).toFixed(2)} lakh per km`),
   };
 
-  // Situations: the sliders travel to the setting, so the canal passes through every state on the way.
-  const SITUATIONS = {
-    clean: () => ({ silt: 0, nInc: 0, q: 100 }),
-    neglect: () => ({ silt: Math.min(maxSilt, 5 * s.rate), nInc: Math.min(60, 5 * s.nRate), q: 100 }),
-    weeds: () => ({ silt: 0, nInc: 50, q: 100 }),
-    surge: () => ({ q: 130 }),
-  };
-  function moveTo(goal) {
-    manual();
-    const from = { ...s }, keys = Object.keys(goal), put = (k) => { for (const key of keys) s[key] = from[key] + (goal[key] - from[key]) * k; dirty = true; };
-    if (still) put(1); else moving = animate(0, 1, { type: 'spring', bounce: 0, visualDuration: 1.1, onUpdate: put, onComplete: () => put(1) });
-  }
-  for (const b of document.querySelectorAll('[data-try]')) b.addEventListener('click', () => moveTo(SITUATIONS[b.dataset.try]()));
-
   function pause() { s.playing = false; $('play').textContent = 'Play years'; }
   function desilt() {
-    moving?.stop();
     const vol = model.siltVolumePerKm(s.silt / 100);
     if (vol > 0) { s.removed += vol; s.cost += vol * s.price; s.cleanings++; }
     record(); s.silt = 0; s.nInc = 0; dirty = true; refresh(); record();
   }
   function reset() {
-    manual(); Object.assign(s, { silt: 0, nInc: 0, q: 100, year: 0, removed: 0, cost: 0, cleanings: 0 });
+    pause(); Object.assign(s, { silt: 0, nInc: 0, q: 100, year: 0, removed: 0, cost: 0, cleanings: 0 });
     history = [[0, 100]]; dirty = true;
   }
   $('play').addEventListener('click', () => {
     if (s.playing) return pause();
     if (s.year >= MAX_YEARS) reset();
-    moving?.stop(); s.playing = true; $('play').textContent = 'Pause';
+    s.playing = true; $('play').textContent = 'Pause';
   });
   $('desilt').addEventListener('click', desilt);
   $('reset').addEventListener('click', reset);
@@ -103,7 +86,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   new ResizeObserver(() => slidePill(document.querySelector('[data-view][aria-pressed=true]'), true)).observe($('views'));
   if (!still) {
     press('button', (el) => { animate(el, { scale: 0.95 }, { duration: 0.08 }); return () => animate(el, { scale: 1 }, { type: 'spring', stiffness: 500, damping: 18 }); });
-    hover('.row button, .try button', (el) => { animate(el, { y: -1.5 }, SPRING); return () => animate(el, { y: 0 }, SPRING); });
+    hover('.row button', (el) => { animate(el, { y: -1.5 }, SPRING); return () => animate(el, { y: 0 }, SPRING); });
     let opened = false;
     try { opened = !!sessionStorage.getItem(KEY); } catch { /* storage blocked */ }
     if (!opened) animate('#panel > *', { opacity: [0, 1], y: [14, 0] }, { ...SPRING, bounce: 0, delay: stagger(0.045) });
@@ -164,7 +147,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   return {
     current: () => st,
     isPlaying: () => s.playing,
-    set(key, value) { manual(); s[key] = value; dirty = true; },     // from the grips in the 3D view
+    set(key, value) { pause(); s[key] = value; dirty = true; },     // from the grips in the 3D view
     tick(dt) {
       if (s.playing) {
         const dy = Math.min(dt * YEARS_PER_SECOND, MAX_YEARS - s.year);

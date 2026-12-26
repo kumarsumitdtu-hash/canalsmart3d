@@ -143,13 +143,10 @@ def section_metrics(des):
 # Each tab body is a fragment, so moving a control reruns that tab only.
 @st.fragment
 def live_tab(des, freeboard, lined, d_mm):
-    with st.popover("View settings"):
-        curved = st.toggle("Curved canal reach", True)
-        ve = st.select_slider("Vertical exaggeration", [1.0, 1.5, 2.0, 3.0], 1.5)
-    st.iframe(viz_three.html(viz_three.scene_data(des, freeboard, lined, curved, ve, d_mm)), height="content",
+    st.iframe(viz_three.html(viz_three.scene_data(des, freeboard, lined, d_mm=d_mm)), height="content",
               alt="Live 3D canal with silt, flow and roughness controls")
     rn = h.rouse_number(d_mm, des.section.props(des.D)[2], des.S)
-    st.caption(f"Heights are drawn {ve:g} times larger than widths. Rouse number at design flow is {rn:.2f}. "
+    st.caption(f"Heights are drawn 1.5 times larger than widths. Rouse number at design flow is {rn:.2f}. "
                f"{h.transport_mode(rn)}.")
     if st.toggle("Show figures with axes, for the report"):
         c1, c2 = st.columns(2)
@@ -159,8 +156,8 @@ def live_tab(des, freeboard, lined, d_mm):
         slow = not lined and math.isfinite(r.wl_same_q) and \
             r.velocity / h.kennedy_v0(r.wl_same_q - silt, des.extra.get("m", 1.0)) < 0.9
         st.plotly_chart(viz.section_2d(des, silt, r.wl_same_q, freeboard, "Cross-section with silt"), width="stretch")
-        st.plotly_chart(viz3d.canal_3d(des, silt, r.wl_same_q, freeboard, lined=lined, curved=curved,
-                                       show_axes=True, ve=ve, slow=slow), width="stretch")
+        st.plotly_chart(viz3d.canal_3d(des, silt, r.wl_same_q, freeboard, lined=lined,
+                                       show_axes=True, ve=1.5, slow=slow), width="stretch")
 
 
 def example_check(des):

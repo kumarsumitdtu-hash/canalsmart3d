@@ -13,7 +13,6 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - **Velocity** tick karo to cut section pe velocity ka rang dikhta hai. **Underwater** view me silt ke daane dikhte hain.
    - Kisi bhi hisse pe tap karo to paani ki gehrai, silt ki motai ya level dikhega.
    - **Pull the grips**: cut section pe do gol handle hain. Neela paani ka level badalta hai, bhoora silt ka.
-   - **Try a situation**: ek click me saaf canal, 5 saal bina safai, weeds, ya 30% extra paani.
    - Paani pe tap karo to patthar girne jaisi lehrein failti hain.
    - 6 camera views: Overview, Section, On the bank, From above, Ride the flow, Underwater.
    - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
@@ -57,7 +56,7 @@ Browser me `http://localhost:8501` khulega.
 - Saare colours `palette.py` me hain (deep water, water, silt, field, concrete, alert). Wahi colours `static/live.html` aur
   `.streamlit/config.toml` me bhi hain, to badalna ho to teeno me badlo.
 - `anim.py`: header (SVG + CSS).
-- **Framer Motion** (`framer-motion` package ka JavaScript API, kyunki app React me nahi hai): numbers, buttons, camera, grips, situations, aur design badalne pe section ka purani shape se nayi me badalna.
+- **Framer Motion** (`framer-motion` package ka JavaScript API, kyunki app React me nahi hai): numbers, buttons, camera, grips, aur design badalne pe section ka purani shape se nayi me badalna.
 - Computer me "reduce motion" on ho to animations band rehti hain.
 
 ## 3D animation ki physics (`static/physics.js`)
