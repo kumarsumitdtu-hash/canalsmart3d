@@ -3,7 +3,7 @@ CanalSmart 3D - hydraulics engine.
 
 Theory: S.K. Garg, "Irrigation Engineering and Hydraulic Structures",
 Ch 4 (Kennedy, Lacey, sediment), Ch 5 (lined canals, economics of lining).
-Codes: IS 7112 (unlined alluvial canals), IS 10430 (lined canals).
+Checks against the Indian Standards are in iscodes.py.
 All units SI: metres, seconds, cumecs.
 """
 from __future__ import annotations

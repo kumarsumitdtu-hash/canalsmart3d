@@ -1,0 +1,188 @@
+"""
+Automatic checks against the Indian Standards. Every limit carries its clause number.
+
+  IS 7112:2002   Unlined canals in alluvial soil, cross-section (first revision, reaffirmed 2012)
+  IS 10430:2000  Lined canals, design and type of lining (first revision, Amendment 1 of 2005)
+  IS 4839:1992   Maintenance of canals (Part 1 unlined, Part 2 lined)
+  IS 9447:1980   Seepage losses from canals by analytical method
+
+Status of a check:
+  PASS   meets the clause
+  FAIL   breaks a limit that the clause states
+  CHECK  the clause only recommends, or it leaves the decision to the engineer
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import hydraulics as h
+
+PASS, FAIL, CHECK = "PASS", "FAIL", "CHECK"
+CUTTING, FILLING = "In cutting", "In filling (embankment)"
+
+
+@dataclass
+class Check:
+    item: str
+    value: str
+    limit: str
+    clause: str
+    status: str
+    note: str = ""
+
+
+# IS 10430 Table 1 (cl 4.1.2.1): Manning's n, straight alignment. Cl 8.8.5: limiting velocity (m/s).
+LININGS = {
+    "Cement concrete, trowel or float finish": (0.015, 0.018, 2.7),
+    "Cement concrete, formed, or precast tiles": (0.018, 0.020, 2.7),
+    "Burnt clay tile or brick": (0.018, 0.020, 1.8),
+    "Stone pitched": (0.020, 0.030, 1.5),
+}
+
+# IS 10430 Table 2 (cl 8.1.1): recommended side slopes H:V as (min, max), for depth or height up to 6 m.
+LINED_SLOPES = {
+    "Sand, very light to average": {CUTTING: (2.0, 3.0), FILLING: (2.0, 3.0)},
+    "Sandy loam": {CUTTING: (1.5, 2.0), FILLING: (2.0, 2.0)},
+    "Sandy gravel or murum": {CUTTING: (1.5, 1.5), FILLING: (1.5, 2.0)},
+    "Black cotton soil": {CUTTING: (1.5, 2.5), FILLING: (2.0, 3.5)},
+    "Clayey soil": {CUTTING: (1.5, 2.0), FILLING: (1.5, 2.5)},
+    "Rock": {CUTTING: (0.25, 0.5), FILLING: (0.25, 0.5)},
+}
+
+# IS 7112 Table 1 (cl 4.4): from Q, to Q, inspection bank (m), other bank (m)
+UNLINED_BANK_WIDTH = [(0.15, 7.5, 5.0, 1.5), (7.5, 10.0, 5.0, 2.5), (10.0, 15.0, 6.0, 2.5), (15.0, 30.0, 7.0, 3.5)]
+
+# IS 9447 cl 0.3: usual seepage from unlined canals in India, cumecs per million m2 of wetted area
+UNLINED_SEEPAGE_RANGE = (0.3, 7.0)
+
+
+def min_freeboard(Q: float, lined: bool) -> tuple[float, str]:
+    """Minimum freeboard (m) and its clause. Where two bands share a discharge, the larger value is used."""
+    if not lined:
+        return (0.75 if Q >= 10 else 0.50), "IS 7112 cl 4.3"
+    for above, fb in ((Q > 10, 0.75), (Q >= 3, 0.60), (Q >= 1, 0.50), (Q >= 0.1, 0.30)):
+        if above:
+            return fb, "IS 10430 cl 8.2"
+    return 0.15, "IS 10430 cl 8.2"
+
+
+def _ratio(lo, hi):
+    return f"{lo:g}:1" if lo == hi else f"{lo:g}:1 to {hi:g}:1"
+
+
+def _freeboard(Q, freeboard, lined):
+    need, clause = min_freeboard(Q, lined)
+    top = "top of lining" if lined else "top of bank"
+    return Check("Freeboard", f"{freeboard:.2f} m", f"at least {need:.2f} m", clause,
+                 PASS if freeboard >= need - 1e-9 else FAIL, f"Measured from full supply level to {top}.")
+
+
+def check_unlined(des: h.Design, freeboard: float, position: str = CUTTING, n_kutter: float | None = None):
+    z = des.section.params["z"]
+    lo, hi = (1.0, 1.5) if position == CUTTING else (1.5, 1.5)
+    note = ""
+    if z < lo:
+        note = f"Too steep to build. Excavate at {lo:g}:1 or flatter."
+        if z == 0.5:
+            note += (" 0.5:1 is the slope the canal takes later, once silt has settled on its sides. "
+                     "The Lacey chart of Annex A assumes it too.")
+    elif z > hi:
+        note = "Flatter than the clause asks for. Stable, but needs more land."
+    out = [_freeboard(des.Q, freeboard, False),
+           Check("Side slope (H:V)", f"{z:g}:1", _ratio(lo, hi), "IS 7112 cl 4.2.1", PASS if z >= lo else FAIL, note)]
+
+    if des.method == "Lacey":
+        A, P, R, _ = des.section.props(des.D)
+        f = des.extra["f"]
+        for item, ours, code, unit, eq in (
+                ("Wetted perimeter", P, 4.75 * math.sqrt(des.Q), " m", "eq 4"),
+                ("Hydraulic mean depth", R, 0.47 * (des.Q / f) ** (1 / 3), " m", "eq 5"),
+                ("Bed slope", 1 / des.S, des.Q ** (1 / 6) / (0.0003 * f ** (5 / 3)), "", "eq 3")):
+            show = (lambda v: f"1 in {v:,.0f}") if item == "Bed slope" else (lambda v: f"{v:.2f}{unit}")
+            out.append(Check(item, show(ours), show(code), f"IS 7112 Annex A {eq}",
+                             PASS if abs(ours / code - 1) <= 0.05 else CHECK,
+                             "The code states no tolerance. This app allows 5%."))
+    elif n_kutter is not None:
+        n_code = 0.020 if des.Q > 15 else 0.0225
+        same = abs(n_kutter - n_code) < 5e-4 + 1e-9
+        out.append(Check("Roughness n", f"{n_kutter:.4f}", f"{n_code:.4f}", "IS 7112 Annex D, Table 3 note 1",
+                         PASS if same else CHECK,
+                         "Usual Indian value for normal alluvial soil. Another n needs a reason."))
+    return out
+
+
+def check_lined(des: h.Design, freeboard: float, lining: str, soil: str | None = None, position: str = CUTTING):
+    n_lo, n_hi, v_max = LININGS[lining]
+    out = [_freeboard(des.Q, freeboard, True),
+           Check("Velocity", f"{des.V:.2f} m/s", f"at most {v_max:g} m/s", "IS 10430 cl 8.8.5",
+                 PASS if des.V <= v_max else FAIL, f"Limit for this lining: {lining.lower()}.")]
+
+    cvr = des.V / h.kennedy_v0(des.D, 1.0)
+    out.append(Check("Critical velocity ratio V/V0", f"{cvr:.2f}", "above 1", "IS 10430 cl 8.8.4",
+                     PASS if cvr > 1 else CHECK,
+                     "V0 is Kennedy's, 0.55 D^0.64." if cvr > 1 else
+                     "The clause then wants another method to show that silt will not settle. "
+                     "Use a steeper slope, or show it by the Rouse number."))
+    if n_lo <= des.n <= n_hi:
+        out.append(Check("Manning's n", f"{des.n:.3f}", f"{n_lo:.3f} to {n_hi:.3f}",
+                         "IS 10430 cl 4.1.2.1, Table 1", PASS))
+    else:
+        out.append(Check("Manning's n", f"{des.n:.3f}", f"{n_lo:.3f} to {n_hi:.3f}", "IS 10430 cl 4.1.2.1, Table 1",
+                         FAIL if des.n < n_lo else CHECK,
+                         "Too smooth for this lining, so the real canal would carry less." if des.n < n_lo else
+                         "Rougher than the table. Safe for capacity, but the section is larger than needed."))
+
+    if "cot_theta" in des.section.params:
+        c = des.section.params["cot_theta"]
+        lo, hi = LINED_SLOPES[soil][position]
+        out.append(Check("Side slope (H:V)", f"{c:g}:1", _ratio(lo, hi), "IS 10430 cl 8.1.1, Table 2",
+                         PASS if c >= lo else CHECK,
+                         f"Recommended for {soil.lower()}, up to 6 m deep or high." if c >= lo else
+                         f"Steeper than recommended for {soil.lower()}. Prove it by a slip circle analysis (IS 7894), "
+                         f"or use {lo:g}:1."))
+        if des.section.kind == "Lined triangular":
+            out.append(Check("Section shape", "Rounded bottom", "preferably up to 3 cumecs", "IS 10430 cl 8.8.1",
+                             PASS if des.Q <= 3 else CHECK,
+                             "" if des.Q <= 3 else "For a larger discharge the clause gives the trapezoidal section."))
+        else:
+            out.append(Check("Section shape", "Trapezoidal, rounded corners", "any discharge", "IS 10430 cl 8.8.1", PASS))
+    else:
+        out.append(Check("Section shape", "Rectangular", "trapezoidal or cup-shaped", "IS 10430 cl 8.8.1", CHECK,
+                         "IS 10430 does not cover a rectangular section. Its walls need a separate structural design."))
+    return out
+
+
+def provisions(des: h.Design, lined: bool):
+    """Dimensions the code asks for that this app does not design: (item, size, clause)."""
+    Q, D = des.Q, des.D
+    if lined:
+        coping = 550 if Q > 10 else 350 if Q > 3 else 225
+        rows = [("Concrete coping at the top of the lining", f"at least {coping} mm wide, 100 to 150 mm thick",
+                 "IS 10430 cl 8.5")]
+        if Q > 10:
+            rows.append(("Berm on each side, in deep cutting", "3 to 5 m wide", "IS 10430 cl 8.3"))
+        return rows
+    rows = []
+    for lo, hi, insp, other in UNLINED_BANK_WIDTH:
+        if lo <= Q <= hi:
+            widths = (insp, other)   # at a shared discharge the later, wider row wins
+            rows = [("Bank top width, inspection bank", f"at least {widths[0]:g} m", "IS 7112 cl 4.4, Table 1"),
+                    ("Bank top width, other bank", f"at least {widths[1]:g} m", "IS 7112 cl 4.4, Table 1")]
+    if not rows:
+        rows = [("Bank top width", "Table 1 stops at 30 cumecs; decide for the site", "IS 7112 cl 4.4")]
+    return rows + [
+        ("Berm, canal in cutting deeper than 3 m", f"2D = {2 * D:.2f} m wide, at full supply level", "IS 7112 cl 4.6 (c)"),
+        ("Berm, canal wholly in filling", f"3D = {3 * D:.2f} m wide, at full supply level", "IS 7112 cl 4.6 (b)"),
+        ("Dowel beside the service road", "0.5 m wide at top, 0.5 m high, sides 1.5:1", "IS 7112 cl 4.7"),
+        ("Soil cover over the seepage line in the bank", "at least 0.3 m", "IS 7112 cl 4.10.1"),
+    ]
+
+
+def silt_rule(lined: bool) -> str:
+    if lined:
+        return ("IS 4839 (Part 2):1992 cl 3.1.1: normally no silt should be allowed to settle in a lined canal. "
+                "The desilting limit above is your own choice, not a limit from the code.")
+    return ("IS 4839 (Part 1):1992 cl 2.2.3.2: an unlined canal that is in regime and takes its full supply need not be "
+            "cleared to the theoretical section. Survey a problem channel once a year and others once in 5 years. "
+            "The desilting limit above is your own choice, not a limit from the code.")

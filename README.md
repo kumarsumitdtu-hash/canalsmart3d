@@ -1,7 +1,7 @@
 # CanalSmart 3D
 
 Web app jo canal section design karta hai, use 3D me dikhata hai, aur silting ka asar simulate karta hai.
-Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5). Code checks: IS 7112, IS 10430.
+Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5). Automatic code checks: IS 7112:2002 aur IS 10430:2000, clause number ke saath.
 
 ## Kya kya hai (7 tabs)
 
@@ -15,7 +15,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - 6 camera views: Overview, Section, On the bank, From above, Ride the flow, Underwater.
    - **Time of day** slider se subah se shaam tak dhoop, saaye aur aasmaan badalte hain. Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
-2. **Design**: 6 canal types. Result, 2D section, step-by-step solution, code check, CSV download.
+2. **Design**: 6 canal types. Result, 2D section, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    Sidebar ke **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
 4. **Soil type effect**: Garg Table 4.6 ki mitti chuno, uski Lacey canal baaki ke upar highlight hoti hai.
@@ -66,6 +66,22 @@ Browser me `http://localhost:8501` khulega.
 
 Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daane jamne se bed khud nahi badalta (bed silt slider ya Play years se badalta hai).
 
+## IS code checks (`iscodes.py`)
+
+| Kya check hota hai | Unlined: IS 7112:2002 | Lined: IS 10430:2000 |
+| --- | --- | --- |
+| Freeboard | cl 4.3: 10 cumecs se kam 0.50 m, zyada 0.75 m | cl 8.2: 0.30 / 0.50 / 0.60 / 0.75 m, discharge ke hisaab se |
+| Side slope | cl 4.2.1: cutting 1:1 se 1.5:1, filling 1.5:1 | cl 8.1.1, Table 2: mitti ke hisaab se |
+| Velocity | - | cl 8.8.5: concrete 2.7, brick/tile 1.8, stone pitched 1.5 m/s |
+| Silting | - | cl 8.8.4: critical velocity ratio 1 se zyada |
+| Roughness n | Annex D, Table 3 note 1: 0.020 / 0.0225 | cl 4.1.2.1, Table 1: lining ke hisaab se |
+| Lacey P, R, S | Annex A, eqs 3 to 5 | - |
+| Section shape | - | cl 8.8.1 |
+| Drawing me dikhana hai | cl 4.4, 4.6, 4.7, 4.10.1: bank width, berm, dowel, cover | cl 8.3, 8.5: berm, coping |
+
+IS 4839:1992 (desilting kab) aur IS 9447:1980 (seepage ki aam range) ka note Silting aur Lining economics tabs me hai.
+Garg ke examples side slope 0.5:1 lete hain, jo cl 4.2.1 me FAIL aata hai: 0.5:1 silt jamne ke baad ki slope hai, khudai ki nahi.
+
 ## Tests (book ke solved examples)
 
 ```bash
@@ -99,5 +115,6 @@ pytest -q tests
 - 1D uniform flow (Manning/Kutter). 3D sirf visualisation hai, CFD nahi.
 - Silt layer poore bed pe barabar maana gaya hai.
 - Silting ke baad capacity Manning se nikali hai, n ko design se calibrate karke.
-- Freeboard aur velocity ki limits IS 7112 aur IS 10430 ki tables se khud bharni hain.
+- IS code check sirf cross-section ka hai. Structures, bank stability, under-drainage aur lining ki motai shamil nahi.
+- Rectangular section IS 10430 me nahi hai; uski deewar ka structural design alag se karna hoga.
 - Rouse number ke liye fall velocity: Ferguson and Church (2004).

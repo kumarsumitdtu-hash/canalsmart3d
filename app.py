@@ -1,7 +1,7 @@
 """
 CanalSmart 3D: canal section design and silting impact simulator.
 Run:  streamlit run app.py
-Theory: S.K. Garg (Ch 4, 5). Codes: IS 7112, IS 10430.
+Theory: S.K. Garg (Ch 4, 5). Code checks: iscodes.py (IS 7112, IS 10430, IS 4839, IS 9447).
 """
 import math
 
@@ -12,6 +12,7 @@ import streamlit as st
 
 import anim
 import hydraulics as h
+import iscodes
 import palette
 import viz
 import viz3d
@@ -64,9 +65,17 @@ with st.sidebar:
     st.header("Design inputs")
     ctype = st.selectbox("Canal type", TYPES, key="ctype")
     Q = number("Design discharge Q (cumecs)", "Q", 0.5, 500.0, 10.0, 0.5)
-    freeboard = number("Freeboard (m)", "freeboard", 0.1, 2.0, 0.5, 0.05,
-                       help="Take the value for your discharge from the freeboard table of IS 7112 "
-                            "(unlined) or IS 10430 (lined).")
+    lined = not ctype.startswith("Unlined")
+    fb_min, fb_clause = iscodes.min_freeboard(Q, lined)
+    if st.toggle("Freeboard from the IS code", True, key="fb_auto"):
+        freeboard = fb_min
+        st.caption(f"{fb_min:.2f} m ({fb_clause})")
+    else:
+        freeboard = number("Freeboard (m)", "freeboard", 0.1, 2.0, 0.5, 0.05)
+    position = iscodes.CUTTING
+    if not ctype.startswith("Rectangular"):
+        position = st.selectbox("Canal position", [iscodes.CUTTING, iscodes.FILLING], key="position")
+    lining, bank_soil, n_k = next(iter(iscodes.LININGS)), None, None
     d_mm = 0.32
     try:
         if ctype == "Unlined: Lacey regime":
@@ -96,6 +105,8 @@ with st.sidebar:
         else:
             inv = number("Bed slope: 1 in", "inv_l", 500, 20000, 5000, 100)
             if ctype.startswith("Lined"):
+                lining = st.selectbox("Lining", list(iscodes.LININGS), key="lining")
+                bank_soil = st.selectbox("Soil behind the lining", list(iscodes.LINED_SLOPES), index=1, key="bank_soil")
                 n = number("Manning's n", "n_lined", 0.010, 0.030, 0.016, 0.001, format="%.3f")
             else:
                 n = number("Manning's n", "n_rect", 0.010, 0.030, 0.015, 0.001, format="%.3f")
@@ -114,7 +125,9 @@ with st.sidebar:
         st.error(str(e))
         st.stop()
 
-lined = not ctype.startswith("Unlined")
+checks = (iscodes.check_lined(des, freeboard, lining, bank_soil, position) if lined
+          else iscodes.check_unlined(des, freeboard, position, n_k))
+STATUS_ICON = {"PASS": ":green[✓ PASS]", "FAIL": ":red[✕ FAIL]", "CHECK": ":orange[! CHECK]"}
 
 
 def section_metrics(des):
@@ -185,21 +198,33 @@ with tabs[1]:
         st.subheader("Step-by-step solution")
         for i, s in enumerate(des.steps, 1):
             st.markdown(f"{i}. {s}")
-        st.subheader("Code check")
+    st.subheader("IS code check")
+    n_status = {k: sum(c.status == k for c in checks) for k in STATUS_ICON}
+    st.write(f"{n_status['PASS']} pass, {n_status['FAIL']} fail, {n_status['CHECK']} need your judgement.")
+    st.table(pd.DataFrame([(c.item, c.value, c.limit, c.clause, STATUS_ICON[c.status], c.note) for c in checks],
+                          columns=["Check", "This design", "Code", "Clause", "Status", "Note"]).set_index("Check"))
+    st.caption("PASS meets the clause. FAIL breaks a limit the clause states. CHECK means the clause only recommends, "
+               "or leaves the decision to the engineer.")
+    a, b = st.columns(2)
+    with a:
+        st.subheader("Also provide, as the code asks")
+        st.table(pd.DataFrame(iscodes.provisions(des, lined), columns=["Item", "Size", "Clause"]).set_index("Item"))
+        st.caption("The app does not design these. Show them on the drawing.")
+    with b:
+        st.subheader("Hydraulic check, not from an IS code")
         Fr = des.V / math.sqrt(9.81 * A / T)
-        rows = [("Flow regime (Froude number < 1)", f"{Fr:.2f}", "PASS" if Fr < 1 else "FAIL")]
+        rows = [("Froude number, below 1 for calm flow", f"{Fr:.2f}", STATUS_ICON["PASS" if Fr < 1 else "FAIL"])]
         if not lined:
-            V0 = h.kennedy_v0(des.D, des.extra.get("m", 1.0))
-            ratio = des.V / V0
-            rows.append(("Kennedy V/V0 (about 1 = no silting, no scouring)", f"{ratio:.2f}",
-                         "PASS" if 0.9 <= ratio <= 1.1 else "CHECK"))
-        rows.append(("Freeboard provided (compare with IS table)", f"{freeboard:.2f} m", "ENTER FROM CODE"))
-        st.table(pd.DataFrame(rows, columns=["Check", "Value", "Status"]))
-        st.caption("Limit values must be confirmed from IS 7112 (unlined) and IS 10430 (lined) before submission.")
+            ratio = des.V / h.kennedy_v0(des.D, des.extra.get("m", 1.0))
+            rows.append(("Kennedy V/V0, 0.9 to 1.1 for no silting or scour (Garg)", f"{ratio:.2f}",
+                         STATUS_ICON["PASS" if 0.9 <= ratio <= 1.1 else "CHECK"]))
+        st.table(pd.DataFrame(rows, columns=["Check", "This design", "Status"]).set_index("Check"))
     st.download_button("Download design (CSV)",
                        pd.DataFrame({"item": ["type", "Q", "D", "B", "S", "V", "A", "P"],
                                      "value": [des.section.kind, Q, des.D, des.B, des.S, des.V, A, P]}).to_csv(index=False),
                        "canal_design.csv")
+    st.download_button("Download IS code check (CSV)",
+                       pd.DataFrame([vars(c) for c in checks]).to_csv(index=False), "is_code_check.csv")
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +366,7 @@ def time_tab(des):
                    f"{h.silt_volume_per_km(des, s_at):,.0f} m3 per km).")
     else:
         st.success("Capacity stays above the limit for 15 years.")
+    st.caption(iscodes.silt_rule(lined))
 
 
 with tabs[4]:
@@ -364,6 +390,10 @@ def economics_tab():
     cost = c3.number_input("Lining cost (Rs per m2)", 1.0, 10000.0, 18.0)
     life = c3.number_input("Life of lining (years)", 1, 100, 40)
     rint = c3.number_input("Interest rate (%)", 0.0, 20.0, 5.0)
+    lo, hi = iscodes.UNLINED_SEEPAGE_RANGE
+    if not lo <= su <= hi:
+        st.warning(f"IS 9447:1980 cl 0.3 puts the usual seepage from unlined canals in India at {lo:g} to {hi:g} "
+                   f"cumecs per million m². {su:g} is outside that.")
     e = h.lining_bc_ratio(su, sl, wp, lp, rev, mu, p, cost, life, rint)
     with st.container(horizontal=True, gap="large"):
         for label, value in [("Annual benefits per km", f"Rs {e['benefits']:,.0f}"),
@@ -409,10 +439,16 @@ with tabs[6]:
 - Float: weight, buoyancy, drag and added mass; mean velocity taken as 0.85 of the surface velocity
 - Economics of lining: Garg eqs 5.1 to 5.4
 
+**Indian Standards used** (limits and clause numbers are in `iscodes.py`)
+- IS 7112:2002, unlined canals: freeboard, side slopes, Lacey equations of Annex A, roughness, bank width, berms, dowel
+- IS 10430:2000, lined canals: freeboard, limiting velocity, critical velocity ratio, Manning's n, side slopes, coping
+- IS 4839:1992, maintenance: when silt has to be cleared
+- IS 9447:1980: usual range of seepage from unlined canals
+
 **Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 5.1 (B/C ratio), 5.2 (unlined and lined
 section). See `tests/test_hydraulics.py`.
 
 **Limits of this model**: 1D uniform flow, uniform silt layer, no CFD. Unsteady flow appears only in the 3D
-gate wave. Limit values for code checks
-must be taken from IS 7112 and IS 10430.
+gate wave. The code checks cover the cross-section only. They do not cover structures, bank stability, under-drainage
+or the thickness of the lining. IS 10430 does not cover rectangular sections.
 """)

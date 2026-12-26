@@ -1,0 +1,79 @@
+"""IS code limits, checked at the edges of each band and on whole designs."""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import hydraulics as h  # noqa: E402
+import iscodes as c  # noqa: E402
+
+CONCRETE = "Cement concrete, trowel or float finish"
+
+
+def status(checks, item):
+    return next(k.status for k in checks if k.item.startswith(item))
+
+
+@pytest.mark.parametrize("Q, lined, need", [
+    (9.9, False, 0.50), (10.1, False, 0.75),
+    (0.05, True, 0.15), (0.5, True, 0.30), (2, True, 0.50), (5, True, 0.60), (10, True, 0.60), (10.1, True, 0.75)])
+def test_freeboard_bands(Q, lined, need):
+    assert c.min_freeboard(Q, lined)[0] == need
+
+
+def test_short_freeboard_fails():
+    d = h.lacey(50, 1.1, 1.0)
+    assert status(c.check_unlined(d, 0.75), "Freeboard") == c.PASS
+    assert status(c.check_unlined(d, 0.70), "Freeboard") == c.FAIL
+
+
+def test_unlined_side_slope_depends_on_position():
+    assert status(c.check_unlined(h.lacey(50, 1.1, 0.5), 0.75), "Side slope") == c.FAIL
+    d = h.lacey(50, 1.1, 1.0)
+    assert status(c.check_unlined(d, 0.75, c.CUTTING), "Side slope") == c.PASS
+    assert status(c.check_unlined(d, 0.75, c.FILLING), "Side slope") == c.FAIL
+
+
+@pytest.mark.parametrize("Q", [5, 50, 300])
+@pytest.mark.parametrize("d_mm", [0.12, 0.32, 0.73])
+def test_garg_lacey_agrees_with_annex_a(Q, d_mm):
+    try:
+        d = h.lacey(Q, h.silt_factor(d_mm), 1.0)
+    except ValueError:
+        pytest.skip("no Lacey section")
+    checks = c.check_unlined(d, 0.75)
+    for item in ("Wetted perimeter", "Hydraulic mean depth", "Bed slope"):
+        assert status(checks, item) == c.PASS
+
+
+@pytest.mark.parametrize("lining, limit", [(CONCRETE, 2.7), ("Burnt clay tile or brick", 1.8), ("Stone pitched", 1.5)])
+def test_velocity_limit_by_lining(lining, limit):
+    for inv in (300, 1000, 9000):
+        d = h.lined_design(50, 1 / inv, 0.018, "trapezoidal", 1.5)
+        got = status(c.check_lined(d, 0.75, lining, "Sandy loam"), "Velocity")
+        assert got == (c.PASS if d.V <= limit else c.FAIL)
+
+
+def test_lined_n_slope_and_shape():
+    d = h.lined_design(15, 1 / 5000, 0.016, "triangular", 1.25)
+    checks = c.check_lined(d, 0.75, "Burnt clay tile or brick", "Sandy loam")
+    assert status(checks, "Manning") == c.FAIL            # smoother than brick can be
+    assert status(checks, "Side slope") == c.CHECK
+    assert status(checks, "Section shape") == c.CHECK     # above 3 cumecs
+    assert status(c.check_lined(d, 0.75, CONCRETE, "Rock"), "Side slope") == c.PASS
+
+
+def test_rectangular_is_flagged_as_not_covered():
+    d = h.rect_design(10, 1 / 5000, 0.015, 6)
+    assert status(c.check_lined(d, 0.6, CONCRETE), "Section shape") == c.CHECK
+
+
+def test_bank_width_rows():
+    assert "6 m" in c.provisions(h.lacey(12, 1.0, 1.0), False)[0][1]
+    assert "30 cumecs" in c.provisions(h.lacey(50, 1.0, 1.0), False)[0][1]
+
+
+def test_every_check_names_its_clause():
+    for k in c.check_unlined(h.kennedy_given_slope(50, 1 / 4000, 1.1, 0.023, 1.0), 0.75, n_kutter=0.023):
+        assert k.clause.startswith("IS 7112 ")
