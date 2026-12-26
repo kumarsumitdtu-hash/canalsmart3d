@@ -3,7 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild static/canal3d.src.js --bundle --minify --format=iife --outfile=static/canal3d.bundle.js"
+    "build": "esbuild canal3d=static/canal3d.src.js section=static/section.src.js --bundle --minify --format=iife --outdir=static --out-extension:.js=.bundle.js"
   },
-  "devDependencies": { "esbuild": "^0.25.0", "three": "0.170.0" }
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "framer-motion": "15.0.3",
+    "three": "0.170.0"
+  }
 }

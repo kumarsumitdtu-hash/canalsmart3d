@@ -4,12 +4,21 @@
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.45 "Source Sans 3","Source Sans Pro","Segoe UI",system-ui,sans-serif;color:var(--ink);background:#fff;overflow-x:hidden}
 #app{display:grid;grid-template-columns:minmax(0,1fr) 316px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-#stage{position:relative;min-height:560px;background:#c9d5dd;overflow:hidden}
+#stage{position:relative;min-height:520px;background:#c9d5dd;overflow:hidden}
 #stage canvas{position:absolute;inset:0;display:block;touch-action:pan-y}
 #views{position:absolute;z-index:2;left:10px;bottom:10px;right:10px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 button{font:inherit;font-weight:600;color:var(--ink);background:#fff;border:1px solid #b4c0c2;border-radius:4px;padding:6px 11px;min-height:34px;cursor:pointer;white-space:nowrap}
 button:hover{border-color:var(--water);color:var(--water)}
-button[aria-pressed=true]{background:var(--deep);border-color:var(--deep);color:#fff}
+#views button[data-view]{position:relative}
+#views button[aria-pressed=true]{z-index:2;background:none;border-color:transparent;color:#fff}
+#pill{position:absolute;z-index:1;left:0;top:0;width:0;height:0;border-radius:4px;background:var(--deep);pointer-events:none}
+.try{display:grid;grid-template-columns:1fr 1fr;gap:6px}.try span{grid-column:1/-1}
+.try button{padding:5px 6px;font-size:13px}
+.grip{position:absolute;z-index:1;left:0;top:0;display:none;width:0;height:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.grip i{position:absolute;left:-15px;top:-15px;width:30px;height:30px;border-radius:50%;border:2px solid #fff;background:var(--water);box-shadow:0 1px 5px rgba(0,0,0,.45);cursor:ns-resize}
+.grip i::after{content:"";position:absolute;inset:6px 9px;background:#fff;clip-path:polygon(50% 0,100% 36%,0 36%,0 64%,100% 64%,50% 100%,0 64%,0 36%)}
+#grip-silt i{background:var(--silt)}
+.grip span{position:absolute;right:24px;top:-13px;padding:3px 9px;border-radius:4px;background:#fff;font-weight:600;font-size:12.5px;white-space:nowrap;opacity:0;pointer-events:none}
 #play{background:var(--water);border-color:var(--water);color:#fff;flex:1}
 #play:hover{background:#12697a}
 :focus-visible{outline:2px solid var(--water);outline-offset:2px}
@@ -17,6 +26,7 @@ button[aria-pressed=true]{background:var(--deep);border-color:var(--deep);color:
 .tag{color:#fff;text-shadow:0 0 3px #000,0 1px 2px #000}
 .tag::before,#pin::before{content:"";position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:currentColor}
 .tag{padding:4px 0 0 9px}
+#tag-wl{padding:0 0 4px 9px}#tag-wl span{position:relative;top:-24px}
 #pin{color:#e0651a;z-index:2}
 #pin::before{border:2px solid #fff;left:-6px;top:-6px;width:12px;height:12px}
 #pin div{position:absolute;left:10px;background:#fff;color:var(--ink);padding:0 9px}
@@ -27,14 +37,15 @@ button[aria-pressed=true]{background:var(--deep);border-color:var(--deep);color:
 #legend{display:none;position:absolute;z-index:2;right:10px;top:72px;width:176px;padding:6px 10px;border-radius:4px;background:#fff}
 #legend i{display:block;height:9px;margin:4px 0 2px;background:linear-gradient(90deg,#0e3b47,#177e8f,#5fb3bd,#f2ead2)}
 #legend span{font-size:12.5px;color:var(--soft)}#legend-max{float:right}
-#panel{padding:14px 16px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:11px}
+#below{grid-column:1;padding:12px 16px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px 24px}#below>div{display:flex;flex-direction:column;gap:8px}
+#panel{grid-column:2;grid-row:1/3;padding:14px 16px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:11px}
 #status{margin:0;padding:8px 10px;border-radius:4px;min-height:56px;background:#e7f0de;color:#39591f;font-weight:600;transition:background-color .4s,color .4s}
 #status[data-level=warn]{background:#fbecd8;color:#74430f}
 #status[data-level=bad]{background:#f9e1dd;color:#8c1f13}
 #bar{position:relative;height:12px;border-radius:3px;background:#dfe8e8;overflow:hidden}
 #bar i{position:absolute;inset:0;transform-origin:left;transform:scaleX(1);background:var(--field)}
 #bar b{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
-button{transition:background-color .2s,border-color .2s,color .2s}
+button{transition:background-color .2s,border-color .2s,color .2s}[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #sun{position:absolute;z-index:2;right:10px;top:10px;width:176px;padding:6px 10px 3px;border-radius:4px;background:#fff}
 #sun input{accent-color:var(--silt)}
@@ -63,19 +74,21 @@ svg text{font-size:10.5px;fill:var(--soft)}
 #float-out{min-height:54px}
 details summary{cursor:pointer;font-weight:600}
 details label{margin-top:8px}
-@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr)}#stage{min-height:0;height:320px}#panel{border-left:0;border-top:1px solid var(--line)}
+@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr)}#stage{min-height:0;height:320px}#below{grid-template-columns:minmax(0,1fr)}#panel,#below{grid-column:1;grid-row:auto}#panel{border-left:0;border-top:1px solid var(--line)}
   #views{flex-wrap:nowrap;overflow-x:auto;left:0;right:0;bottom:0;padding:8px 10px;scrollbar-width:none}#views>*{flex:none}
   /* keep the main sliders next to the canal, so both are on screen */
   #panel>*{order:2}#panel>.main{order:0}#panel>#status,#panel>#bar{order:1}#history{max-height:120px}}
 </style></head><body>
 <div id="app">
   <div id="stage">
-    <div id="hint">Drag to look around.<br>Tap any part to measure it.<br><span id="wave"></span></div>
+    <div id="hint">Drag to look around.<br>Tap any part to measure it.<br>Pull the round grips to move water or silt.<br><span id="wave"></span></div>
     <div id="legend">Water velocity<i></i><span>0</span><span id="legend-max"></span></div>
-    <div class="tag" id="tag-wl"></div><div class="tag" id="tag-fsl">Design level</div><div class="tag" id="tag-silt"></div>
+    <div class="tag" id="tag-wl"><span></span></div><div class="tag" id="tag-fsl">Design level</div><div class="tag" id="tag-silt"></div>
     <div id="pin"><div></div><div></div></div>
     <label class="s" id="sun"><span>Time of day</span><span id="hour-v"></span><input type="range" id="hour" min="6" max="18.5" step="0.1" value="9"></label>
+    <div class="grip" id="grip-wl"><i></i><span></span></div><div class="grip" id="grip-silt"><i></i><span></span></div>
     <div id="views">
+      <i id="pill"></i>
       <button data-view="overview" aria-pressed="true">Overview</button>
       <button data-view="section" aria-pressed="false">Section</button>
       <button data-view="bank" aria-pressed="false">On the bank</button>
@@ -87,21 +100,32 @@ details label{margin-top:8px}
     </div>
   </div>
   <div id="panel">
-    <p id="status" role="status"></p>
+    <p id="status" role="status"><span id="status-text"></span></p>
     <div id="bar" role="img" aria-label="Capacity as a share of design"><i></i><b></b></div>
     <dl>
       <div><dt>Capacity</dt><dd><span id="r-cap"></span><small id="r-cap2"></small></dd></div>
-      <div><dt>Velocity</dt><dd><span id="r-v"></span><small id="r-v2"></small></dd></div>
+      <div><dt>Velocity</dt><dd><span id="r-v"></span><span id="r-v-none" hidden>n/a</span><small id="r-v2"></small></dd></div>
       <div><dt>Freeboard left</dt><dd><span id="r-fb"></span><small id="r-fb2"></small></dd></div>
       <div><dt>Silt to remove</dt><dd><span id="r-vol"></span><small id="r-vol2"></small></dd></div>
     </dl>
     <hr>
+    <div class="try main"><span>Try a situation</span>
+      <button data-try="clean">Clean canal</button><button data-try="neglect">5 years, no cleaning</button>
+      <button data-try="weeds">Full of weeds</button><button data-try="surge">30% extra water</button>
+    </div>
     <label class="s main"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
     <label class="s main"><span>Water released</span><span id="q-v"></span><input type="range" id="q" min="10" max="150" step="1"></label>
     <label class="s main"><span>Extra roughness, weeds</span><span id="nInc-v"></span><input type="range" id="nInc" min="0" max="60" step="1"></label>
     <hr>
+    <div class="row"><button id="float">Drop a float</button></div>
+    <p class="note" id="float-out">Times a float between two poles 10 m apart, as in a field velocity test.</p>
+  </div>
+  <div id="below">
+    <div>
     <div id="clock"><span id="year"></span><span>Capacity over time</span></div>
     <svg id="history" viewBox="0 0 300 92" role="img" aria-label="Capacity as a percentage of design, by year"></svg>
+    </div>
+    <div>
     <div class="row"><button id="play">Play years</button><button id="desilt">Desilt</button><button id="reset">Reset</button></div>
     <p class="note" id="tally"></p>
     <label class="check"><input type="checkbox" id="auto">Desilt by itself at the limit</label>
@@ -111,9 +135,7 @@ details label{margin-top:8px}
       <label class="s"><span>Desilting limit</span><span id="limit-v"></span><input type="range" id="limit" min="50" max="95" step="1"></label>
       <label class="n"><span>Desilting price, ₹ per m³ (see CPWD DSR)</span><input type="number" id="price" min="0" max="5000" step="10"></label>
     </details>
-    <hr>
-    <div class="row"><button id="float">Drop a float</button></div>
-    <p class="note" id="float-out">Times a float between two poles 10 m apart, as in a field velocity test.</p>
+    </div>
   </div>
 </div>
 <script>

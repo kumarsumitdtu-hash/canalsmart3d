@@ -12,6 +12,7 @@ import os
 import numpy as np
 
 import hydraulics as h
+from palette import INK, LINING
 from viz3d import _profile
 
 _STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -27,7 +28,7 @@ def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5, d
     width = 2 * _half(des, des.D + freeboard)
     iy, iz = P["inner"]
     oy, oz = P["outer"]
-    base = -2.0
+    base = -9.0                 # deep enough that the block fills the view below the canal
     # full cut profile (left to right)
     fy = np.concatenate([-oy[::-1], -P["road"][::-1], iy, P["road"], oy])
     fz = np.concatenate([oz[::-1], [P["bank"]] * 2, iz, [P["bank"]] * 2, oz])
@@ -41,6 +42,16 @@ def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5, d
         m=None if lined else des.extra.get("m", 1.0),
         secY=np.asarray(des.section.y).tolist(), secX=np.asarray(des.section.x).tolist(),
     )
+
+
+def section_html(des: h.Design, freeboard):
+    """Cross-section with water that can be pulled to any depth (static/section.src.js)."""
+    lined = des.section.kind != "Unlined trapezoidal"
+    data = dict(D=des.D, B=des.B or 0.0, S=des.S, n=des.n, Q=des.Q, V=des.V, freeboard=freeboard,
+                secY=np.asarray(des.section.y).tolist(), secX=np.asarray(des.section.x).tolist())
+    edge = f'{LINING}" stroke-width="5' if lined else f'{INK}" stroke-width="2'
+    return (_read("section.html").replace("/*EDGE*/", edge).replace("/*DATA*/", json.dumps(data))
+            .replace("/*BUNDLE*/", _read("section.bundle.js")))
 
 
 def _read(name):

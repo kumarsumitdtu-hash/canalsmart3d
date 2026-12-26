@@ -7,6 +7,8 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeModel } from './hydro.js';
 import { initPanel } from './panel.js';
 import * as P from './physics.js';
+import { animate } from 'framer-motion/dom';
+import { initHandles } from './handles.js';
 
 const C = window.CANAL;
 const VE = C.ve;
@@ -260,6 +262,37 @@ function updateReflections(dt) {                     // a few times a second at 
 
 // materials
 const M = { grass: grassMat(), soil: soilMat(), concrete: concreteMat(), road: roadMat(), silt: siltMat(), strata: strataMat() };
+// The drawn textures above show at once; photographs (Poly Haven, CC0) replace them when they arrive.
+// If they cannot be loaded, the drawn ones stay.
+const loader = new THREE.TextureLoader();
+function photo(name, mats, repeat, ns = 1) {
+  const load = (file) => loader.loadAsync(new URL(`app/static/textures/${file}.webp`, document.baseURI).href);
+  Promise.all([load(name), load(`${name}_n`)]).then(([map, normalMap]) => {
+    map.colorSpace = THREE.SRGBColorSpace;
+    for (const m of mats) {
+      for (const [slot, tex] of [['map', map], ['normalMap', normalMap]]) {
+        const t = tex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+        t.repeat.copy(m[slot].repeat).multiplyScalar(repeat); t.needsUpdate = true;
+        m[slot].dispose(); m[slot] = t;
+      }
+      m.normalScale.setScalar(ns);
+    }
+  }).catch(() => { /* drawn textures stay */ });
+}
+// Broad light and dark patches, so a repeated photo does not read as tiles from above.
+function patchy(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec2 vGround;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz; vGround = wp.xz + wp.y * vec2(5.0, 9.0);');
+    sh.fragmentShader = `varying vec2 vGround;
+      float ph(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+      float pn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(ph(i), ph(i + vec2(1, 0)), f.x), mix(ph(i + vec2(0, 1)), ph(i + vec2(1, 1)), f.x), f.y); }
+      ` + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      float broad = 0.6 * pn(vGround * 0.045) + 0.4 * pn(vGround * 0.19);
+      diffuseColor.rgb *= mix(vec3(0.72, 0.80, 0.70), vec3(1.22, 1.14, 1.0), broad);`);
+  };
+}
+patchy(M.grass); patchy(M.soil); patchy(M.strata);
 const add = (g, m, recv = true, cast = true) => { const o = new THREE.Mesh(g, m); o.receiveShadow = recv; o.castShadow = cast; scene.add(o); return o; };
 
 // canal body
@@ -275,8 +308,10 @@ for (const sg of [-1, 1]) {
 {
   const fm = M.grass.clone();
   fm.map = M.grass.map.clone(); fm.normalMap = M.grass.normalMap.clone();
+  patchy(fm);
   const FW = 4000, FL = 4000;
   fm.map.repeat.set(FL / 9, FW / 9); fm.normalMap.repeat.set(FL / 9, FW / 9);
+  photo('grass', [M.grass, fm], 1.6, 1.2);
   for (const sg of [-1, 1]) {
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(FL, FW), fm);
     pl.rotation.x = -Math.PI / 2;
@@ -284,6 +319,8 @@ for (const sg of [-1, 1]) {
     pl.receiveShadow = true; pl.userData.part = 'ground'; scene.add(pl);
   }
 }
+photo('soil', [M.soil], 1.3, 1.1); photo('earth', [M.strata], 0.7, 1.2);
+photo('road', [M.road], 1.5, 1.2); photo('concrete', [M.concrete], 1, 0.9);
 const wind = { value: 0 };
 // grass blades on banks and near fields (instanced)
 {
@@ -329,16 +366,30 @@ const waterMat = new THREE.MeshPhysicalMaterial({
 });
 // Ripple slopes are summed in the shader from the same list that heaves the float.
 const ripples = P.makeRipples(14);
+// Rings from a stone: the deep-water solution of Cauchy and Poisson. At distance r and time t the
+// waves there have wavenumber g t^2 / 4r^2, so long waves lead and short ones follow.
+const STONE = 0.16, RINGS = Array.from({ length: 5 }, () => new THREE.Vector3(0, 0, -1));   // chainage, offset, age (s)
+const ringUniform = { value: RINGS };
+let nextRing = 0;
+const dropStone = (s, lat) => { RINGS[nextRing++ % RINGS.length].set(s, lat, 0.01); };
 const rippleUniform = { value: ripples.map(() => new THREE.Vector4()) };
 waterMat.onBeforeCompile = (sh) => {
-  sh.uniforms.uRipple = rippleUniform;
+  sh.uniforms.uRipple = rippleUniform; sh.uniforms.uRing = ringUniform;
   sh.vertexShader = 'varying vec2 vChannel;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vChannel = uv * 6.0;');
-  sh.fragmentShader = `varying vec2 vChannel;\nuniform vec4 uRipple[${ripples.length}];\n` + sh.fragmentShader.replace('#include <normal_fragment_maps>',
+  sh.fragmentShader = `varying vec2 vChannel;\nuniform vec4 uRipple[${ripples.length}];\nuniform vec3 uRing[${RINGS.length}];\n` + sh.fragmentShader.replace('#include <normal_fragment_maps>',
     THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
       for (int i = 0; i < ${ripples.length}; i++) {
         float ph = dot(uRipple[i].xy, vChannel) + uRipple[i].w;
         float seen = 1.0 - smoothstep(0.8, 2.6, length(fwidth(uRipple[i].xy * vChannel)));   // drop ripples finer than a pixel
         mapN.xy -= seen * uRipple[i].z * cos(ph) * normalize(uRipple[i].xy);
+      }
+      for (int i = 0; i < ${RINGS.length}; i++) {
+        float age = uRing[i].z;
+        if (age < 0.0) continue;
+        vec2 away = vChannel - uRing[i].xy; float r = length(away) + 0.02;
+        float ka = 9.81 * age * age / (4.0 * r * r) * ${STONE.toFixed(2)}, ph = 9.81 * age * age / (4.0 * r);
+        float seen = 1.0 - smoothstep(0.8, 2.6, fwidth(ph));
+        mapN.xy += seen * 1.1 * ka * exp(1.0 - ka) * cos(ph) * exp(-age * 0.45) / (1.0 + 0.5 * r) * away / r;
       }`));
 };
 const waterFaceMat = new THREE.MeshPhysicalMaterial({
@@ -534,13 +585,20 @@ VIEWS.under = () => {
   const wl = Math.min(levelHere(2), BANK), z = shown.silt + 0.5 * (wl - shown.silt), a = world(1.5, 0, z), b = world(12, 0, z - 0.12 * (wl - shown.silt));
   return [V3(...a), V3(...b)];
 };
-let tween = null, riding = false, rideS = 6;
+let tween = null, glide = null, riding = false, rideS = 6;
 function goTo(name) {
-  riding = name === 'ride'; controls.enabled = !riding;
+  riding = name === 'ride'; controls.enabled = !riding; glide?.stop();
   if (riding) { tween = null; rideS = 6; return; }
   const [p, t] = VIEWS[name]();
   if (reduced) { camera.position.copy(p); controls.target.copy(t); return; }
-  tween = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, k: 0 };
+  tween = null;
+  // Move round the canal rather than through it: distance, bearing and height each ease on the same spring.
+  const t0 = controls.target.clone(), a = new THREE.Spherical().setFromVector3(camera.position.clone().sub(t0)), b = new THREE.Spherical().setFromVector3(p.clone().sub(t));
+  const turn = Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta)), at = new THREE.Spherical();
+  glide = animate(0, 1, { type: 'spring', bounce: 0, visualDuration: 0.9, onUpdate: (k) => {
+    at.set(a.radius * Math.pow(b.radius / a.radius, k), mix(a.phi, b.phi, k), a.theta + turn * k);
+    controls.target.lerpVectors(t0, t, k); camera.position.setFromSpherical(at).add(controls.target);
+  } });
 }
 { const [p, t] = VIEWS.overview(); camera.position.copy(p); controls.target.copy(t); controls.update(); }
 // Opening: the sun comes up while the camera settles over the canal.
@@ -555,7 +613,7 @@ else {
   camera.position.set(p.x * 1.5, p.y * 2.1, p.z * 1.5);
   tween = { p0: camera.position.clone(), t0: t.clone(), p, t, k: 0, time: 3 };
 }
-controls.addEventListener('start', () => { tween = null; });
+controls.addEventListener('start', () => { tween = null; glide?.stop(); });
 
 // ------------------------------------------- float test (surface velocity) ----
 const RUN = { from: 6, to: 16, coef: 0.85 };       // 10 m between the poles; mean V = 0.85 x surface V
@@ -598,7 +656,7 @@ function locate(p) {              // world point -> chainage and offset from the
   let s = p.x;
   for (let i = 0; i < 6; i++) { const [, y0, nx, ny] = centre(s); s = p.x - ((p.z - y0) / ny) * nx; }
   const [, y0, , ny] = centre(s);
-  return { lat: (p.z - y0) / ny, z: p.y / VE };
+  return { s, lat: (p.z - y0) / ny, z: p.y / VE };
 }
 function bedAt(lat) {            // canal boundary level at an offset
   const a = Math.abs(lat); let lo = 0, hi = BANK;
@@ -627,8 +685,10 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   const hit = ray.intersectObjects(scene.children, true)
     .find((h) => h.object.userData.part && h.object.visible && (cut.visible || h.object.parent !== cut));
   if (!hit) { pinAt = null; return; }
-  const { lat, z } = locate(hit.point);
+  const { s, lat, z } = locate(hit.point);
+  if (hit.object === water && !reduced) dropStone(s, lat);
   pinAt = { point: hit.point.clone(), part: hit.object.userData.part, lat, z };
+  if (!reduced) animate(pin.children, { opacity: [0, 1], scale: [0.8, 1] }, { type: 'spring', bounce: 0.35, visualDuration: 0.25 });
 });
 const project = (v) => { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * host.clientWidth, y: (1 - p.y) / 2 * host.clientHeight, ok: p.z < 1 }; };
 function place(el, v, show) {
@@ -645,6 +705,13 @@ const panel = initPanel({
   setHour: (hour) => { dawn = null; setSun(hour); try { sessionStorage.setItem(HOUR, hour); } catch { /* storage blocked */ } },
   setField: (on) => { showField = on; if (on && field) paintField(fieldFor, fieldFor.wl); },
   setCutaway: (on) => { cut.visible = on; },
+});
+
+// Grips on the cut face: pull the water or the silt to a level and the canal answers.
+const handles = initHandles({
+  host, reduced, model, top: BANK * 1.12, maxSilt: C.D * 0.7,
+  screen: (lat, z) => project(new THREE.Vector3(...world(-0.05, lat, z))),
+  set: panel.set, state: () => panel.current(),
 });
 
 panel.showHour(DAY);
@@ -683,6 +750,7 @@ function step(dt) {
   P.advanceRipples(ripples, live, Math.max(0.05, here - shown.silt), mid);
   ripples.forEach((r, i) => rippleUniform.value[i].set(r.kx, r.ky, r.slope, r.phase));
   if (field) { moveDrift(live); moveGrains(live); moveFloat(dt); }
+  for (const g of RINGS) if (g.z >= 0) { g.x += live * surfaceSpeed(Math.max(0, g.x), g.y); g.z = g.z > 9 ? -1 : g.z + dt; }
   if (riding) {
     rideS += dt * surfaceSpeed(rideS, 0);              // carried at the real surface speed
     if (rideS > L0 * 2.5) rideS = 6;
@@ -712,8 +780,9 @@ function step(dt) {
   place(pin, pinAt ? pinAt.point : null, !!pinAt);
   const front = cut.visible && camera.position.x < 0 && !riding;
   const at = (lat, z) => new THREE.Vector3(...world(-0.05, lat, z));
-  tagWl.textContent = here > BANK ? 'Over the bank' : `Water ${m2(here)}`;
+  tagWl.firstElementChild.textContent = here > BANK ? 'Over the bank' : `Water ${m2(here)}`;
   tagSilt.textContent = `Silt ${(st.silt * 100).toFixed(0)} cm`;
+  handles.update(front, Math.min(here, BANK), shown.silt);
   place(tagWl, at(0, Math.min(shown.wl, BANK)), front);
   const pa = project(at(0, Math.min(here, BANK))), pb = project(at(model.half(C.D), C.D)), roomy = Math.abs(pa.x - pb.x) > 100 || Math.abs(pa.y - pb.y) > 18;   // tags must not overlap
   place(tagFsl, at(model.half(C.D), C.D), front && Math.abs(here - C.D) > 0.04 * C.D && roomy);

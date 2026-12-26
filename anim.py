@@ -1,16 +1,15 @@
-"""Animated drawings for the page: SVG images that carry their own CSS, no scripts.
+"""Animated page header: an SVG image that carries its own CSS, no scripts.
 
-st.html removes inline SVG, so each drawing is passed as an image.
+st.html removes inline SVG, so the drawing is passed as an image.
 
-Both stop moving when the reader's system asks for reduced motion.
+It stops moving when the reader's system asks for reduced motion.
 """
 import base64
 import math
 
 import numpy as np
 
-import hydraulics as h
-from palette import BANK, DEEP, FOAM, INK, LINING, SILT, WATER, WATER_LIGHT
+from palette import BANK, DEEP, FOAM, LINING, SILT, WATER, WATER_LIGHT
 
 # Chart lines draw themselves when a tab opens; numbers settle in with them.
 PAGE_CSS = """
@@ -71,58 +70,3 @@ def header():
 @media (max-width:600px){{.cs-head h1{{font-size:1.7rem;padding-top:14px}}.cs-head p{{font-size:.92rem}}}}
 </style><div class="cs-head">{_img(svg, "", "")}
 <h1>CanalSmart 3D</h1><p>Design a canal section, then run it and watch silt cut its capacity.</p></div>"""
-
-
-def section(des: h.Design, freeboard: float):
-    """Designed cross-section, heights drawn twice as large as widths. The water rises to the design level."""
-    bank, W = des.D + freeboard, 640
-    half_top = des.section.half_width(bank)
-    k = min((W - 300) / (2 * half_top), 150 / bank)        # px per metre of width
-    kv, x0, y0 = 2 * k, W / 2, 44 + 2 * k * bank
-    X = lambda x: x0 + k * x                                # noqa: E731
-    Y = lambda y: y0 - kv * y                               # noqa: E731
-    ys = np.linspace(0, bank, 40)
-    xs = [des.section.half_width(v) for v in ys]
-    ring = [(-x, y) for x, y in zip(xs[::-1], ys[::-1])] + list(zip(xs, ys))
-    cut = " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in ring)
-    xt, wl, half_w = X(half_top), Y(des.D), des.section.half_width(des.D)
-    lined = des.section.kind != "Unlined trapezoidal"
-    H = y0 + 62
-    ground = f"M0,{Y(bank):.1f} L{cut} L{W},{Y(bank):.1f} {W},{H:.0f} 0,{H:.0f}Z"
-
-    def dim_v(x, a, b, text):
-        ya, yb = Y(a), Y(b)
-        return (f'<path d="M{x},{ya:.1f}V{yb:.1f}M{x-5},{ya:.1f}h10M{x-5},{yb:.1f}h10"/>'
-                f'<text x="{x+9}" y="{(ya+yb)/2+4:.1f}">{text}</text>')
-
-    def dim_h(y, a, b, text, dy):
-        return (f'<path d="M{X(a):.1f},{y:.1f}H{X(b):.1f}M{X(a):.1f},{y-5:.1f}v10M{X(b):.1f},{y-5:.1f}v10"/>'
-                f'<text x="{x0}" y="{y+dy:.1f}" text-anchor="middle">{text}</text>')
-
-    xd = min(xt + 14, W - 92)
-    dims = dim_v(xd, 0, des.D, f"D = {des.D:.2f} m") + dim_v(xd, des.D, bank, f"Freeboard {freeboard:.2f} m")
-    dims = f'<g class="bed">{dims}</g>'                     # on the bank, so drawn in white
-    dims += dim_h(24, -half_w, half_w, f"Water surface {2*half_w:.2f} m", -8)
-    bed = f'<g class="bed">{dim_h(y0 + 20, -des.B/2, des.B/2, f"B = {des.B:.2f} m", 20)}</g>' if des.B else ""
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H:.0f}" width="{W}" height="{H:.0f}">
-<style>
-text{{font:600 13px 'Source Sans 3','Segoe UI',system-ui,sans-serif;fill:{INK}}}
-.d path{{stroke:{INK};fill:none;stroke-width:1.2}}
-.bed path{{stroke:#fff}}.bed text{{fill:#fff}}
-@media (prefers-reduced-motion:no-preference){{
-.fill{{animation:fill 1.8s cubic-bezier(.2,.7,.2,1) both}}
-.rip{{animation:rip 3.5s linear infinite}}
-.d{{animation:show .5s 1.2s ease-out both}}}}
-@keyframes fill{{from{{transform:translateY({kv*des.D+6:.0f}px)}}to{{transform:none}}}}
-@keyframes rip{{from{{transform:translateX(-60px)}}to{{transform:none}}}}
-@keyframes show{{from{{opacity:0}}to{{opacity:1}}}}
-</style>
-<rect width="{W}" height="{H:.0f}" fill="#eaf3f4"/>
-<defs><clipPath id="cut"><polygon points="{cut}"/></clipPath></defs>
-<g clip-path="url(#cut)"><g class="fill"><path class="rip" d="{_ripple(0, W, wl, kv*des.D+8, 60, 1.5)}" fill="{WATER}" opacity=".78"/></g></g>
-<path d="{ground}" fill="{BANK}"/>
-<polyline points="{cut}" fill="none" stroke="{LINING if lined else INK}" stroke-width="{5 if lined else 2}"/>
-<g class="d">{dims}{bed}</g></svg>"""
-    alt = f"Cross-section: depth {des.D:.2f} m, bed width {des.B:.2f} m, water surface {2*half_w:.2f} m wide"
-    return ("<style>.cs-sec{width:100%;height:auto;display:block;border-radius:6px}</style>"
-            + _img(svg, alt, "cs-sec"))

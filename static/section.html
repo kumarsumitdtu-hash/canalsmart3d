@@ -1,0 +1,53 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--ink:#16323a;--soft:#50676d;--line:#cfdcdd;--water:#177e8f;--silt:#b8742e;--bank:#7d5a3c}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Source Sans 3","Source Sans Pro","Segoe UI",system-ui,sans-serif;color:var(--ink);background:#fff}
+#app{border:1px solid var(--line);border-radius:6px;overflow:hidden}
+svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none}
+#sec{background:#eaf3f4}
+svg text{font-weight:600;font-size:13px;fill:var(--ink)}
+#dims path{stroke:var(--ink);fill:none;stroke-width:1.2}
+#dims .bed path{stroke:#fff}#dims .bed text{fill:#fff}
+#grip{cursor:ns-resize;touch-action:none;outline:none}
+#grip .knob{transform-box:fill-box;transform-origin:center}
+#grip:focus-visible circle{stroke:var(--ink);stroke-width:3}
+dl{margin:0;padding:12px 14px 4px;display:flex;flex-wrap:wrap;gap:8px 26px}
+dt{color:var(--soft);font-size:12.5px}
+dd{margin:0;font-weight:600;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
+dd small{display:block;font-weight:400;font-size:12.5px;color:var(--soft)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 14px 0;font-weight:600}
+button{font:inherit;font-weight:600;color:var(--ink);background:#fff;border:1px solid #b4c0c2;border-radius:4px;padding:5px 11px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--water);color:var(--water)}button:disabled{opacity:.45;cursor:default;border-color:#b4c0c2;color:var(--ink)}
+:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+#rating text{font-weight:400;font-size:12.5px;fill:var(--soft)}
+.g{stroke:#dbe4e5}.curve{fill:none;stroke:var(--water);stroke-width:2.5}.drop{fill:none;stroke:var(--silt);stroke-dasharray:4 3}
+#dot{fill:var(--silt);stroke:#fff;stroke-width:2}
+</style></head><body><div id="app">
+<svg id="sec" viewBox="0 0 640 262" role="group" aria-label="Designed cross-section">
+  <defs><clipPath id="cut"><polygon/></clipPath>
+    <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b9aa8"/><stop offset="1" stop-color="#14606f"/></linearGradient></defs>
+  <path id="ground" fill="#7d5a3c"/>
+  <g clip-path="url(#cut)"><path id="water" fill="url(#deep)"/><polyline id="surface" fill="none" stroke="#d6eef0" stroke-width="1.6"/></g>
+  <path id="fsl" stroke="#16323a" stroke-dasharray="6 4" fill="none" opacity=".55"/>
+  <polyline id="lining" fill="none" stroke="/*EDGE*/" stroke-linejoin="round"/>
+  <g id="dims"></g>
+  <g id="grip" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Water depth"><g class="knob"><circle r="14" fill="#177e8f" stroke="#fff" stroke-width="2"/><path d="M0,-8 L5,-3 H-5Z M0,8 L5,3 H-5Z" fill="#fff"/></g></g>
+</svg>
+<div class="bar"><span>Pull the water to any depth</span><button id="back">Back to design depth</button></div>
+<dl>
+  <div><dt>Carries</dt><dd><span id="o-q"></span><small id="o-q2"></small></dd></div>
+  <div><dt>Velocity</dt><dd id="o-v"></dd></div>
+  <div><dt>Area</dt><dd><span id="o-a"></span><small id="o-r"></small></dd></div>
+  <div><dt>Froude number</dt><dd id="o-f"></dd></div>
+</dl>
+<svg id="rating" viewBox="0 0 640 158" role="img" aria-label="Depth against discharge for this section"></svg>
+</div>
+<script>
+try {
+  const frame = window.frameElement, app = document.getElementById('app');
+  if (frame) new ResizeObserver(() => { const h = app.getBoundingClientRect().height; if (h) frame.style.height = `${Math.ceil(h) + 1}px`; }).observe(app);
+} catch { /* not allowed here: the frame scrolls instead */ }
+</script>
+<script>window.SECTION = /*DATA*/;</script>
+<script>/*BUNDLE*/</script></body></html>

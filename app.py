@@ -192,8 +192,10 @@ with tabs[1]:
     example_check(des)
     left, right = st.columns([3, 2])
     with left:
-        st.html(anim.section(des, freeboard))
-        st.caption(f"{des.section.kind}. Heights are drawn twice as large as widths.")
+        st.iframe(viz_three.section_html(des, freeboard), height="content",
+                  alt="Cross-section with a water level that can be moved")
+        st.caption(f"{des.section.kind}. Heights are drawn twice as large as widths. "
+                   "Discharge at each depth is from Manning's formula with this design's n.")
     with right:
         st.subheader("Step-by-step solution")
         for i, s in enumerate(des.steps, 1):
@@ -449,6 +451,8 @@ with tabs[6]:
 - Velocity in the section: log law of the wall, with its mean set to the Manning velocity
 - Silt grains: fall velocity against turbulent mixing (random walk), which gives the Rouse profile
 - Surface ripples: gravity-capillary dispersion relation, carried by the current
+- Rings where the water is tapped: Cauchy-Poisson deep-water waves, drawn higher than real
+- Water in the Design section: wave equation across the canal, speed sqrt(gA/T)
 - Float: weight, buoyancy, drag and added mass; mean velocity taken as 0.85 of the surface velocity
 - Economics of lining: Garg eqs 5.1 to 5.4
 

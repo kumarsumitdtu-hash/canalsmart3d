@@ -46,3 +46,18 @@ def test_browser_model_matches_python():
 def test_page_has_no_unfilled_slots():
     page = viz_three.html(viz_three.scene_data(h.lacey(10, 1.0)))
     assert "/*DATA*/" not in page and "/*BUNDLE*/" not in page
+
+
+@pytest.mark.parametrize("des", [h.lacey(10, 1.0), h.lined_design(10, 1 / 5000, 0.016, "triangular")])
+def test_section_page_has_no_unfilled_slots(des):
+    page = viz_three.section_html(des, 0.5)
+    assert not any(slot in page for slot in ("/*DATA*/", "/*BUNDLE*/", "/*EDGE*/"))
+
+
+def test_textures_are_served():
+    """The 3D view asks for these by name, through Streamlit's static folder."""
+    for name in ("grass", "soil", "earth", "road", "concrete"):
+        for suffix in ("", "_n"):
+            assert os.path.exists(os.path.join(ROOT, "static", "textures", f"{name}{suffix}.webp"))
+    with open(os.path.join(ROOT, ".streamlit", "config.toml"), encoding="utf-8") as f:
+        assert "enableStaticServing = true" in f.read()

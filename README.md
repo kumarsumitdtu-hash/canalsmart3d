@@ -12,10 +12,13 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - **Drop a float**: 10 m ka float test. Float girta hai, dubki leta hai, phir paani ke saath behta hai. Mean velocity = 0.85 x surface velocity.
    - **Velocity** tick karo to cut section pe velocity ka rang dikhta hai. **Underwater** view me silt ke daane dikhte hain.
    - Kisi bhi hisse pe tap karo to paani ki gehrai, silt ki motai ya level dikhega.
+   - **Pull the grips**: cut section pe do gol handle hain. Neela paani ka level badalta hai, bhoora silt ka.
+   - **Try a situation**: ek click me saaf canal, 5 saal bina safai, weeds, ya 30% extra paani.
+   - Paani pe tap karo to patthar girne jaisi lehrein failti hain.
    - 6 camera views: Overview, Section, On the bank, From above, Ride the flow, Underwater.
    - **Time of day** slider se subah se shaam tak dhoop, saaye aur aasmaan badalte hain. Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
-2. **Design**: 6 canal types. Result, 2D section, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
+2. **Design**: 6 canal types. Result, 2D section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    Sidebar ke **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
 4. **Soil type effect**: Garg Table 4.6 ki mitti chuno, uski Lacey canal baaki ke upar highlight hoti hai.
@@ -40,10 +43,12 @@ Browser me `http://localhost:8501` khulega.
 ## Realistic 3D kaise bana hai
 
 - `static/canal3d.bundle.js` me Three.js aur hamara renderer ek file me hai. App chalane ke liye Node.js ki zaroorat nahi.
-- Source: `static/canal3d.src.js` (3D), `panel.js` (controls), `hydro.js` (hydraulics), `live.html` (page).
+- Source: `static/canal3d.src.js` (3D), `panel.js` (controls), `handles.js` (paani aur silt ke grips), `hydro.js` (hydraulics), `live.html` (page).
+- Design tab ka section: `static/section.src.js` aur `section.html`.
   Inme se koi `.js` file badalne ke baad `npm install` aur `npm run build` chalao.
 - `hydro.js` wahi Manning model hai jo `hydraulics.py` me hai. `tests/test_live_model.py` dono ke answers milata hai (Node.js chahiye).
-- Saare textures (ghaas, mitti, concrete, road, silt, paani ki lehrein) code se bante hain, koi image file nahi.
+- Ghaas, mitti, concrete aur road ki photos [Poly Haven](https://polyhaven.com) se hain (CC0, free), `static/textures/` me. Photo load na ho to code se bana texture dikhta hai.
+- Photos ke liye `.streamlit/config.toml` me `enableStaticServing = true` zaroori hai. Silt aur paani ki lehrein code se bante hain.
 - Geometry Python (`viz_three.py`) hydraulic design se banata hai, isliye 3D hamesha design ke exact section se match karta hai.
 - Browser me WebGL chahiye (Chrome, Edge, Firefox sab me hota hai).
 
@@ -51,7 +56,8 @@ Browser me `http://localhost:8501` khulega.
 
 - Saare colours `palette.py` me hain (deep water, water, silt, field, concrete, alert). Wahi colours `static/live.html` aur
   `.streamlit/config.toml` me bhi hain, to badalna ho to teeno me badlo.
-- `anim.py`: header aur Design tab ka animated section (SVG + CSS).
+- `anim.py`: header (SVG + CSS).
+- **Framer Motion** (`framer-motion` package ka JavaScript API, kyunki app React me nahi hai): numbers, buttons, camera, grips, situations, aur design badalne pe section ka purani shape se nayi me badalna.
 - Computer me "reduce motion" on ho to animations band rehti hain.
 
 ## 3D animation ki physics (`static/physics.js`)
@@ -62,6 +68,8 @@ Browser me `http://localhost:8501` khulega.
 | Paani ki velocity | Log law, u = (u*/k) ln(d/z0), mean = Manning V | Mean = V, surface coefficient 0.75 se 0.92 ke beech |
 | Silt ke daane | Fall velocity + turbulent mixing (random walk) | Rouse profile |
 | Lehrein | Gravity-capillary dispersion relation | Formula seedha use hota hai |
+| Patthar ki lehrein | Cauchy-Poisson deep-water waves, wavenumber = g t²/4r² | Formula seedha use hota hai |
+| Design tab ka paani | Wave equation, speed = sqrt(gA/T) | Formula seedha use hota hai |
 | Float | Weight, buoyancy, drag, added mass | Aadha dooba tairta hai, surface speed pakadta hai |
 
 Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daane jamne se bed khud nahi badalta (bed silt slider ya Play years se badalta hai).
