@@ -76,11 +76,12 @@ Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daan
 | Silting | - | cl 8.8.4: critical velocity ratio 1 se zyada |
 | Roughness n | Annex D, Table 3 note 1: 0.020 / 0.0225 | cl 4.1.2.1, Table 1: lining ke hisaab se |
 | Lacey P, R, S | Annex A, eqs 3 to 5 | - |
+| Regime equations (All India, Punjab, U.P., Bengal) | Annex B, Table 2: design ke saath comparison | - |
 | Section shape | - | cl 8.8.1 |
-| Drawing me dikhana hai | cl 4.4, 4.6, 4.7, 4.10.1: bank width, berm, dowel, cover | cl 8.3, 8.5: berm, coping |
+| Drawing me dikhana hai | cl 4.4, 4.6, 4.7, 4.10.1: bank width, berm, dowel, cover | cl 8.3, 8.4, 8.5: berm, bank width, coping |
 
 IS 4839:1992 (desilting kab) aur IS 9447:1980 (seepage ki aam range) ka note Silting aur Lining economics tabs me hai.
-Garg ke examples side slope 0.5:1 lete hain, jo cl 4.2.1 me FAIL aata hai: 0.5:1 silt jamne ke baad ki slope hai, khudai ki nahi.
+Garg ke examples side slope 0.5:1 lete hain, jo CHECK aata hai: IS 7112 A-1.3 ke hisaab se 0.5:1 regime me aane ke baad ki slope hai, khudai cl 4.2.1 ke hisaab se 1:1 ya usse flat karni hai.
 
 ## Tests (book ke solved examples)
 

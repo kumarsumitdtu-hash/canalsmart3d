@@ -203,8 +203,21 @@ with tabs[1]:
     st.write(f"{n_status['PASS']} pass, {n_status['FAIL']} fail, {n_status['CHECK']} need your judgement.")
     st.table(pd.DataFrame([(c.item, c.value, c.limit, c.clause, STATUS_ICON[c.status], c.note) for c in checks],
                           columns=["Check", "This design", "Code", "Clause", "Status", "Note"]).set_index("Check"))
-    st.caption("PASS meets the clause. FAIL breaks a limit the clause states. CHECK means the clause only recommends, "
+    st.caption("PASS meets the clause. FAIL is outside the value the clause gives. CHECK means the clause only recommends, "
                "or leaves the decision to the engineer.")
+    if not lined:
+        st.subheader("Same discharge by the regime equations of IS 7112")
+        side = des.section.params["z"]
+        fits = [("This design", dict(S=des.S, P=P, R=R, V=des.V, D=des.D, B=des.B))]
+        fits += [(f"{name} canals", iscodes.regime_fitted(Q, name, side)) for name in iscodes.REGIME_FIT]
+        size = lambda v: f"{v:.2f}" if v else "none fits"
+        st.table(pd.DataFrame([(name, f"{g['P']:.2f}", f"{g['R']:.2f}", f"1 in {1 / g['S']:,.0f}", f"{g['V']:.2f}",
+                                size(g["D"]), size(g["B"])) for name, g in fits],
+                              columns=["Equations", "P (m)", "R (m)", "Bed slope", "V (m/s)", "Depth D (m)",
+                                       "Bed width B (m)"]).set_index("Equations"))
+        st.caption("Annex B, Table 2. Clause 4.8 note 3 expects these to be more accurate than Lacey's equations, within "
+                   "the range of data they were fitted to. Use the row for your region as a second opinion on the design. "
+                   f"D and B are worked out from P and R at a side slope of {side:g}:1.")
     a, b = st.columns(2)
     with a:
         st.subheader("Also provide, as the code asks")
@@ -440,8 +453,10 @@ with tabs[6]:
 - Economics of lining: Garg eqs 5.1 to 5.4
 
 **Indian Standards used** (limits and clause numbers are in `iscodes.py`)
-- IS 7112:2002, unlined canals: freeboard, side slopes, Lacey equations of Annex A, roughness, bank width, berms, dowel
-- IS 10430:2000, lined canals: freeboard, limiting velocity, critical velocity ratio, Manning's n, side slopes, coping
+- IS 7112:2002, unlined canals: freeboard, side slopes, Lacey equations of Annex A,
+  regional regime equations of Annex B, roughness, bank width, berms, dowel
+- IS 10430:2000, lined canals: freeboard, limiting velocity, critical velocity ratio, Manning's n, side slopes, bank width,
+  coping
 - IS 4839:1992, maintenance: when silt has to be cleared
 - IS 9447:1980: usual range of seepage from unlined canals
 

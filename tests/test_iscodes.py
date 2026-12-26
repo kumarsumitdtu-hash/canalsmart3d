@@ -29,7 +29,8 @@ def test_short_freeboard_fails():
 
 
 def test_unlined_side_slope_depends_on_position():
-    assert status(c.check_unlined(h.lacey(50, 1.1, 0.5), 0.75), "Side slope") == c.FAIL
+    assert status(c.check_unlined(h.lacey(50, 1.1, 0.5), 0.75), "Side slope") == c.CHECK   # regime slope, A-1.3
+    assert status(c.check_unlined(h.lacey(50, 1.1, 0.75), 0.75), "Side slope") == c.FAIL
     d = h.lacey(50, 1.1, 1.0)
     assert status(c.check_unlined(d, 0.75, c.CUTTING), "Side slope") == c.PASS
     assert status(c.check_unlined(d, 0.75, c.FILLING), "Side slope") == c.FAIL
@@ -69,9 +70,21 @@ def test_rectangular_is_flagged_as_not_covered():
     assert status(c.check_lined(d, 0.6, CONCRETE), "Section shape") == c.CHECK
 
 
-def test_bank_width_rows():
-    assert "6 m" in c.provisions(h.lacey(12, 1.0, 1.0), False)[0][1]
-    assert "30 cumecs" in c.provisions(h.lacey(50, 1.0, 1.0), False)[0][1]
+@pytest.mark.parametrize("Q, lined, widths", [
+    (12, False, (6.0, 2.5)), (10, False, (6.0, 2.5)), (50, False, None),
+    (1, True, (4.0, 1.5)), (12, True, (5.0, 4.0)), (100, True, (6.0, 5.0))])
+def test_bank_width(Q, lined, widths):
+    assert c.bank_width(Q, lined) == widths
+
+
+@pytest.mark.parametrize("region", list(c.REGIME_FIT))
+@pytest.mark.parametrize("Q", [5, 50, 200])
+def test_regime_fitted_sections_are_consistent(region, Q):
+    g = c.regime_fitted(Q, region, 0.5)
+    assert 0.2 < g["V"] < 1.5
+    if g["D"]:
+        A, P, R, _ = h.trapezoid(g["B"], 0.5).props(g["D"])
+        assert P == pytest.approx(g["P"], rel=0.01) and R == pytest.approx(g["R"], rel=0.01)
 
 
 def test_every_check_names_its_clause():
