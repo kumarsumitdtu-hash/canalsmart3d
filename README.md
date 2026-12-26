@@ -16,7 +16,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - **Try a situation**: ek click me saaf canal, 5 saal bina safai, weeds, ya 30% extra paani.
    - Paani pe tap karo to patthar girne jaisi lehrein failti hain.
    - 6 camera views: Overview, Section, On the bank, From above, Ride the flow, Underwater.
-   - **Time of day** slider se subah se shaam tak dhoop, saaye aur aasmaan badalte hain. Ghaas hawa me hilti hai, patte paani ke saath behte hain.
+   - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
 2. **Design**: 6 canal types. Result, 2D section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    Sidebar ke **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.

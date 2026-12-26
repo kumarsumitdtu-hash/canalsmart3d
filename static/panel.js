@@ -19,7 +19,7 @@ function rolling(el, write) {
   };
 }
 
-export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour, setField }) {
+export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   const maxSilt = Math.floor(C.D * 70);              // cm, 70 % of design depth
   const s = { silt: C.silt0 || 0, nInc: 0, q: 100, rate: 5, nRate: 2, limit: 80, price: 250, auto: false, year: 0, playing: false, removed: 0, cost: 0, cleanings: 0 };
   // keep the operator's settings when a new design is loaded
@@ -33,10 +33,6 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour, setF
   bind('silt', 'silt', manual); bind('nInc', 'nInc', manual); bind('q', 'q', () => moving?.stop());
   bind('rate', 'rate'); bind('nRate', 'nRate'); bind('limit', 'limit'); bind('price', 'price');
   $('auto').addEventListener('change', (e) => { s.auto = e.target.checked; dirty = true; });
-
-  const clock = (h) => { const m = Math.round(h * 60 / 5) * 5; return `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'am' : 'pm'}`; };
-  function showHour(h) { $('hour').value = h; $('hour-v').textContent = clock(h); }
-  $('hour').addEventListener('input', (e) => { showHour(+e.target.value); setHour(+e.target.value); });
 
   // Capacity bar: field green at design, silt ochre at the desilting limit, brick red well below it.
   const HUES = [[181, 56, 42], [184, 116, 46], [92, 138, 58]];
@@ -168,7 +164,6 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setHour, setF
   return {
     current: () => st,
     isPlaying: () => s.playing,
-    showHour,
     set(key, value) { manual(); s[key] = value; dirty = true; },     // from the grips in the 3D view
     tick(dt) {
       if (s.playing) {

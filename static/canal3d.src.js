@@ -601,14 +601,11 @@ function goTo(name) {
   } });
 }
 { const [p, t] = VIEWS.overview(); camera.position.copy(p); controls.target.copy(t); controls.update(); }
-// Opening: the sun comes up while the camera settles over the canal.
-// Played once per visit; a new design keeps the hour that was set.
-const HOUR = 'canalsmart-hour';
-let DAY = 9, dawn = null, seen = false;
-try { const h0 = parseFloat(sessionStorage.getItem(HOUR)); if (h0 >= 6 && h0 <= 18.5) { DAY = h0; seen = true; } else sessionStorage.setItem(HOUR, DAY); } catch { /* storage blocked */ }
-if (reduced || seen) setSun(DAY);
-else {
-  dawn = 0; setSun(6.3);
+setSun(9);                                            // clear morning light
+// Opening: the camera settles over the canal, once per visit.
+let seen = false;
+try { seen = !!sessionStorage.getItem('canalsmart-opened'); sessionStorage.setItem('canalsmart-opened', 1); } catch { /* storage blocked */ }
+if (!reduced && !seen) {
   const [p, t] = VIEWS.overview();
   camera.position.set(p.x * 1.5, p.y * 2.1, p.z * 1.5);
   tween = { p0: camera.position.clone(), t0: t.clone(), p, t, k: 0, time: 3 };
@@ -702,7 +699,6 @@ const tagWl = document.getElementById('tag-wl'), tagFsl = document.getElementByI
 // ---------------------------------------------------------------- loop ----
 const panel = initPanel({
   C, model, goTo, dropFloat,
-  setHour: (hour) => { dawn = null; setSun(hour); try { sessionStorage.setItem(HOUR, hour); } catch { /* storage blocked */ } },
   setField: (on) => { showField = on; if (on && field) paintField(fieldFor, fieldFor.wl); },
   setCutaway: (on) => { cut.visible = on; },
 });
@@ -714,18 +710,11 @@ const handles = initHandles({
   set: panel.set, state: () => panel.current(),
 });
 
-panel.showHour(DAY);
 const waveNote = document.getElementById('wave');
 let waveTime = 0;
 const MURK = new THREE.Color(0x4f6a55), SILTY = new THREE.Color(0x7a6440);
 
 function step(dt) {
-  if (dawn !== null) {
-    dawn = Math.min(1, dawn + dt / 3);
-    const hour = 6.3 + (DAY - 6.3) * (1 - Math.pow(1 - dawn, 2));
-    setSun(hour); panel.showHour(hour);
-    if (dawn >= 1) dawn = null;
-  }
   updateReflections(dt);
   if (!reduced) wind.value += dt;
   const st = panel.tick(dt);
