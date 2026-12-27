@@ -25,19 +25,23 @@ CVR_LABEL = {m: label for label, m in CVR.items()}
 # What the user has to give, by kind of canal: key -> name shown on the page.
 NAMES = {"Q": "Design discharge Q", "soil": "Bed soil", "f_own": "Silt factor f", "cvr": "Silt type", "inv": "Bed slope",
          "ratio": "B/D ratio", "lining": "Lining material", "bank_soil": "Soil behind the lining", "B_rect": "Width B",
-         "z": "Side slope", "n": "Roughness n", "d_mm": "Silt size", "freeboard": "Freeboard"}
+         "z": "Side slope", "n": "Roughness n", "d_mm": "Silt size", "freeboard": "Freeboard",
+         "thickness": "Lining thickness"}
 
 
-def usual_n(surface: str, lining: str | None = None) -> float:
-    """Roughness n to start from. For a lining it is the middle of its range in IS 10430 Table 1."""
+def usual_n(surface: str, lining: str | None = None, Q: float | None = None) -> float:
+    """Roughness n to start from. For a lining it is the middle of its range in IS 10430 Table 1.
+    For an earth canal it is the value of IS 7112 Annex D, Table 3 note 1, for this discharge."""
+    if surface == UNLINED:
+        return 0.020 if (Q or 0) > 15 else 0.0225
     if surface == LINED and lining:
         lo, hi, _ = iscodes.LININGS[lining]
         return round((lo + hi) / 2, 4)
-    return {UNLINED: 0.0225, LINED: 0.0165, RCC: 0.015}[surface]
+    return {LINED: 0.0165, RCC: 0.015}[surface]
 
 
 SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, soil="Standard silt", z=0.5, freeboard=None,
-              position=iscodes.CUTTING)
+              position=iscodes.CUTTING, bank_soil=iscodes.ALLUVIAL)
 
 
 def needed(i: dict) -> list[str]:
@@ -47,13 +51,15 @@ def needed(i: dict) -> list[str]:
               BY_SLOPE: ["inv", "cvr", "n", "d_mm"], BY_RATIO: ["ratio", "cvr", "n", "d_mm"]}
         return ["Q", *by[i["method"]], "z"]
     if surface == LINED:
-        return ["Q", "inv", "lining", "bank_soil", *(["ratio"] if i["shape"] == TRAPEZOIDAL else []), "z", "n", "d_mm"]
+        return ["Q", "inv", "lining", "bank_soil", *(["thickness"] if i.get("Q") and i.get("lining") else []),
+                *(["ratio"] if i["shape"] == TRAPEZOIDAL else []), "z", "n", "d_mm"]
     return ["Q", "inv", "B_rect", "n", "d_mm"]
 
 
 def missing(i: dict) -> list[str]:
     """Names of the values that are still empty. Freeboard is empty only when it is to come from the code."""
-    return [NAMES[k] for k in needed(i) if i.get(k) is None]
+    hidden = {"z"} if i["surface"] == LINED and i.get("bank_soil") is None else set()      # its options come with the soil
+    return [NAMES[k] for k in needed(i) if i.get(k) is None and k not in hidden]
 
 
 @dataclass
@@ -66,11 +72,14 @@ class Case:
     lining: str | None = None
     bank_soil: str | None = None
     n_kutter: float | None = None
+    thickness: str | None = None
 
     def checks(self):
         if self.lined:
-            return iscodes.check_lined(self.des, self.freeboard, self.lining, self.bank_soil, self.position)
-        return iscodes.check_unlined(self.des, self.freeboard, self.position, self.n_kutter)
+            return iscodes.check_lined(self.des, self.freeboard, self.lining, self.bank_soil, self.position,
+                                       self.thickness)
+        return iscodes.check_unlined(self.des, self.freeboard, self.position, self.n_kutter,
+                                     self.bank_soil or iscodes.ALLUVIAL)
 
 
 def solve(i: dict) -> Case:
@@ -114,4 +123,4 @@ def solve(i: dict) -> Case:
         raise ValueError(f"These values need a canal {des.D:.1f} m deep, which is beyond what this app draws (10 m). "
                          "Try a wider section.")
     return Case(des, lined, freeboard, i.get("position") or iscodes.CUTTING, d_mm,
-                i.get("lining") or next(iter(iscodes.LININGS)), i.get("bank_soil"), n_k)
+                i.get("lining") or next(iter(iscodes.LININGS)), i.get("bank_soil"), n_k, i.get("thickness"))

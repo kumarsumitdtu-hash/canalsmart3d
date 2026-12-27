@@ -55,18 +55,42 @@ KIND = des.section.kind[0].lower() + des.section.kind[1:]
 
 def load_example(name):
     """Fill the form with a book example and design it at once."""
-    for key in FORM_KEYS:
-        state.pop(f"in_{key}", None)
-    ex = EXAMPLES[name]["inputs"]
-    state.update({f"in_{k}": v for k, v in ex.items() if k not in PER_SURFACE})
-    state.update({f"in_{k}_{ex['surface']}": v for k, v in ex.items() if k in PER_SURFACE})
-    state["inputs"] = dict(ex, d_mm=0.32, freeboard=None, position=iscodes.CUTTING)
+    for key in [k for k in state if k.startswith("in_")]:
+        del state[key]
+    ex = dict(EXAMPLES[name]["inputs"], bank_soil=iscodes.ALLUVIAL, position=iscodes.CUTTING)
+    state.update({f"in_{k}": v for k, v in ex.items() if k not in ("z", "n")})
+    state["in_" + slope_key(ex["surface"], ex["bank_soil"], ex["position"])] = ex["z"]
+    if "n" in ex:
+        state["in_" + n_key(ex["surface"], None, ex["Q"])] = ex["n"]
+    state["inputs"] = dict(ex, d_mm=0.32, freeboard=None)
 
 
-# Usual values differ between an earth and a lined canal, so these fields are kept apart for each.
-PER_SURFACE = ("z", "n")
-FORM_KEYS = ["surface", "method", "shape", "Q", "soil", "f_own", "cvr", "inv", "ratio", "lining", "bank_soil", "B_rect",
-             "d_mm", "position", "fb_auto", "freeboard"] + [f"{k}_{s}" for k in PER_SURFACE for s in dz.SURFACES]
+# The code gives other values when these change, so each combination has a field of its own.
+def slope_key(surface, soil, position):
+    return f"z_{surface}_{soil}_{position}"
+
+
+def n_key(surface, lining, Q):
+    return f"n_{surface}_{lining}_{dz.usual_n(surface, lining, Q)}"
+
+
+OTHER = "Other value"
+
+
+def side_slope(surface, soil, position):
+    """Side slope: the ones the code gives for this soil, the regime slope for an earth canal, or another value."""
+    lined = surface == dz.LINED
+    slopes, clause = iscodes.slope_options(soil, position, lined)
+    names = {s: f"{s:g}:1 ({clause})" for s in slopes}
+    if not lined:
+        names[iscodes.REGIME_SLOPE] = f"{iscodes.REGIME_SLOPE:g}:1, regime section (IS 7112 Annex A)"
+    key = slope_key(surface, soil, position)
+    # In normal alluvial soil IS 7112 itself designs at the regime slope. Elsewhere start from the steepest the code allows.
+    state.setdefault(f"in_{key}", iscodes.REGIME_SLOPE if soil == iscodes.ALLUVIAL and not lined else slopes[0])
+    pick = st.selectbox("Side slope (H:V)", [*names, OTHER], format_func=lambda s: names.get(s, s), key=f"in_{key}")
+    if pick != OTHER:
+        return pick
+    return number("Your side slope (H:1V)", f"own_{key}", 0.0 if not lined else 0.25, 4.0, 0.25)
 
 
 def number(label, key, lo, hi, step, usual=None, **kw):
@@ -124,22 +148,28 @@ def input_form():
             v["cvr"] = choose("Silt type", list(dz.CVR), "cvr", help="Sets the critical velocity ratio m, Garg Table 4.2")
         if surface == dz.LINED:
             v["lining"] = choose("Lining material", list(iscodes.LININGS), "lining")
-            v["bank_soil"] = choose("Soil behind the lining", list(iscodes.LINED_SLOPES), "bank_soil")
-        elif surface == dz.RCC:
+            if v["lining"] and v["Q"]:
+                sizes, clause = iscodes.thickness_options(v["lining"], v["Q"])
+                v["thickness"] = st.selectbox(f"Lining thickness ({clause})", list(sizes),
+                                              key=f"in_t_{v['lining']}_{'_'.join(sizes)}")
+            v["bank_soil"] = choose("Soil behind the lining", list(iscodes.LINED_SLOPES), "bank_soil_lined")
+        elif surface == dz.UNLINED:
+            state.setdefault("in_bank_soil", iscodes.ALLUVIAL)
+            v["bank_soil"] = st.selectbox("Soil of the banks", list(iscodes.UNLINED_SLOPES), key="in_bank_soil",
+                                          help="Sets the side slopes below: IS 7112 for normal alluvial soil, IS 4701 for "
+                                               "the others. Rock is not here, because Lacey and Kennedy are for alluvial soil.")
+        if v.get("bank_soil"):
+            v["z"] = side_slope(surface, v["bank_soil"], v["position"])
+        if surface == dz.RCC:
             v["B_rect"] = number("Width B (m)", "B_rect", 0.5, 30.0, 0.5, placeholder="e.g. 6")
 
         with st.expander("Usual values, already filled in. Change them if yours differ."):
             a, b = st.columns(2)
-            if surface != dz.RCC:
-                with a:
-                    v["z"] = number("Side slope (H:1V)", f"z_{surface}", *((0.0, 3.0) if surface == dz.UNLINED else (1.0, 3.0)),
-                                    0.25, 0.5 if surface == dz.UNLINED else 1.5)
             if v.get("method") != dz.BY_SOIL:
                 with b:
-                    # One field per lining, so choosing another lining brings its own n.
                     v["n"] = number("Kutter's n" if surface == dz.UNLINED else "Manning's n",
-                                    f"n_{surface}" + (f"_{v['lining']}" if v.get("lining") else ""),
-                                    0.010, 0.035, 0.0005, dz.usual_n(surface, v.get("lining")), format="%.4f")
+                                    n_key(surface, v.get("lining"), v["Q"]), 0.010, 0.035, 0.0005,
+                                    dz.usual_n(surface, v.get("lining"), v["Q"]), format="%.4f")
                     if v.get("lining"):
                         lo, hi, _ = iscodes.LININGS[v["lining"]]
                         st.caption(f"IS 10430 gives {lo:.3f} to {hi:.3f} for this lining.")
@@ -228,7 +258,7 @@ def which_canal():
     st.caption(f"{'Your canal' if designed else 'Sample canal. Enter your own values in the Design tab'}: "
                f"{KIND}, {Q:g} cumecs, depth {des.D:.2f} m, " + (f"bed width {des.B:.2f} m, " if des.B else "")
                + f"slope 1 in {1 / des.S:,.0f}"
-               + (f", {inputs['lining'].lower()}" if inputs.get("lining") else "")
+               + (f", {inputs['lining'].lower()} lining, {inputs['thickness']}" if inputs.get("lining") else "")
                + (f", {inputs['position'].lower()}" if surface_has_position else "") + ".")
 
 
@@ -476,7 +506,7 @@ def economics_tab():
     rint = c3.number_input("Interest rate (%)", 0.0, 20.0, 5.0)
     lo, hi = iscodes.UNLINED_SEEPAGE_RANGE
     if not lo <= su <= hi:
-        st.warning(f"IS 9447:1980 cl 0.3 puts the usual seepage from unlined canals in India at {lo:g} to {hi:g} "
+        st.warning(f"IS 9447:1980 cl 0.3 (replaced by a 2023 edition, not checked here) puts the usual seepage from unlined canals in India at {lo:g} to {hi:g} "
                    f"cumecs per million m². {su:g} is outside that.")
     e = h.lining_bc_ratio(su, sl, wp, lp, rev, mu, p, cost, life, rint)
     with st.container(horizontal=True, gap="large"):
@@ -531,12 +561,14 @@ with tabs[6]:
 - IS 10430:2000, lined canals: freeboard, limiting velocity, critical velocity ratio, Manning's n, side slopes, bank width,
   coping
 - IS 4839:1992, maintenance: when silt has to be cleared
-- IS 9447:1980: usual range of seepage from unlined canals
+- IS 9447:1980: usual range of seepage from unlined canals. A 2023 edition has replaced it and was not checked
+- IS 4701:1982: side slopes of unlined canals by soil
+- IS 3873:1993, IS 3872:2002, IS 4515:2002: thickness of concrete, tile and stone lining
+- IS 456:2000: concrete grade and cover for the rectangular section
 
 **Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 5.1 (B/C ratio), 5.2 (unlined and lined
 section). See `tests/test_hydraulics.py`.
 
 **Limits of this model**: 1D uniform flow, uniform silt layer, no CFD. Unsteady flow appears only in the 3D
-gate wave. The code checks cover the cross-section only. They do not cover structures, bank stability, under-drainage
-or the thickness of the lining. IS 10430 does not cover rectangular sections.
+gate wave. The code checks cover the cross-section only. They do not cover structures, bank stability, or under-drainage. IS 10430 does not cover rectangular sections.
 """)

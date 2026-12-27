@@ -10,7 +10,9 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Lined: Q, bed slope, lining material, lining ke peeche ki mitti. Trapezoidal ya triangular.
    - Rectangular (RCC): Q, bed slope, width B.
    - Cutting ya filling (unlined aur lined me).
-   - Side slope, n, silt size aur freeboard me aam values pehle se bhari hain, badal sakte ho.
+   - **Side slope**: mitti aur cutting/filling ke hisab se code wale options. Unlined: IS 7112 cl 4.2.1 aur IS 4701 cl 5.1.3.1. Lined: IS 10430 Table 2.
+   - **Lining thickness**: Q ke hisab se code wale options. Concrete IS 3873 Table 1, tile IS 3872 cl 7.1, stone IS 4515 Table 1.
+   - n, silt size aur freeboard me aam values pehle se bhari hain, badal sakte ho.
    - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.
    Result: dimension wala section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
@@ -93,6 +95,8 @@ Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daan
 | Lacey P, R, S | Annex A, eqs 3 to 5 | - |
 | Regime equations (All India, Punjab, U.P., Bengal) | Annex B, Table 2: design ke saath comparison | - |
 | Section shape | - | cl 8.8.1 |
+| Side slope, mitti ke hisab se | IS 4701 cl 5.1.3.1 | cl 8.1.1, Table 2 |
+| Lining thickness | - | IS 3873 Table 1, IS 3872 cl 7.1, IS 4515 Table 1 |
 | Drawing me dikhana hai | cl 4.4, 4.6, 4.7, 4.10.1: bank width, berm, dowel, cover | cl 8.3, 8.4, 8.5: berm, bank width, coping |
 
 IS 4839:1992 (desilting kab) aur IS 9447:1980 (seepage ki aam range) ka note Silting aur Lining economics tabs me hai.

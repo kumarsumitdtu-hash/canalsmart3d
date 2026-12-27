@@ -90,3 +90,36 @@ def test_regime_fitted_sections_are_consistent(region, Q):
 def test_every_check_names_its_clause():
     for k in c.check_unlined(h.kennedy_given_slope(50, 1 / 4000, 1.1, 0.023, 1.0), 0.75, n_kutter=0.023):
         assert k.clause.startswith("IS 7112 ")
+
+
+@pytest.mark.parametrize("soil, position, want", [
+    ("Sandy loam", c.CUTTING, [1.0, 1.25, 1.5, 1.75, 2.0]), ("Black cotton soil", c.FILLING, [2.5, 2.75, 3.0, 3.25, 3.5]),
+    (c.ALLUVIAL, c.FILLING, [1.5])])
+def test_unlined_slope_options_follow_soil_and_position(soil, position, want):
+    assert c.slope_options(soil, position, False)[0] == want
+
+
+@pytest.mark.parametrize("table, lined", [(c.UNLINED_SLOPES, False), (c.LINED_SLOPES, True)])
+def test_every_slope_offered_passes_its_own_check(table, lined):
+    for soil in table:
+        for pos in (c.CUTTING, c.FILLING):
+            for z in c.slope_options(soil, pos, lined)[0]:
+                d = (h.lined_design(25, 1 / 5000, 0.016, "trapezoidal", z) if lined
+                     else h.kennedy_given_ratio(25, 6, 1.0, 0.0225, z))
+                checks = (c.check_lined(d, 0.75, CONCRETE, soil, pos) if lined
+                          else c.check_unlined(d, 0.75, pos, 0.020, soil))
+                assert {k.status for k in checks if k.item.startswith("Side slope")} == {c.PASS}
+
+
+@pytest.mark.parametrize("lining, Q, want", [
+    (CONCRETE, 4.9, [50, 55, 60]), (CONCRETE, 5, [60, 65, 70, 75]), (CONCRETE, 200, [90, 95, 100]),
+    (CONCRETE, 500, [120, 125, 130, 135, 140, 145, 150]),
+    ("Stone pitched", 9.9, [150]), ("Stone pitched", 10, [225]), ("Stone pitched", 100, [300]),
+    ("Burnt clay tile or brick", 25, [130, 80])])
+def test_lining_thickness_by_discharge(lining, Q, want):
+    assert [bed for bed, _ in c.thickness_options(lining, Q)[0].values()] == want
+
+
+def test_deep_canal_asks_for_thicker_concrete():
+    assert c.check_thickness(CONCRETE, 25, 2.4, "60 mm").status == c.PASS
+    assert c.check_thickness(CONCRETE, 25, 3.0, "60 mm").status == c.CHECK
