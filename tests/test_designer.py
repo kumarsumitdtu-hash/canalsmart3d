@@ -47,3 +47,9 @@ def test_empty_values_are_named_not_guessed():
 def test_impossible_inputs_are_explained(i, say):
     with pytest.raises(ValueError, match=say):
         dz.solve(i)
+
+
+@pytest.mark.parametrize("lining", iscodes.LININGS)
+def test_usual_n_suits_the_lining(lining):
+    i = dict(LINED, shape=dz.TRAPEZOIDAL, ratio=2.0, lining=lining, n=dz.usual_n(dz.LINED, lining))
+    assert {c.item: c.status for c in dz.solve(i).checks()}["Manning's n"] == iscodes.PASS

@@ -275,7 +275,7 @@ function photo(name, mats, repeat, ns = 1) {
         t.repeat.copy(m[slot].repeat).multiplyScalar(repeat); t.needsUpdate = true;
         m[slot].dispose(); m[slot] = t;
       }
-      m.normalScale.setScalar(ns);
+      m.normalScale.setScalar(ns); m.color.set(0xffffff);
     }
   }).catch(() => { /* drawn textures stay */ });
 }
@@ -295,7 +295,14 @@ function patchy(m) {
 patchy(M.grass); patchy(M.soil); patchy(M.strata);
 const add = (g, m, recv = true, cast = true) => { const o = new THREE.Mesh(g, m); o.receiveShadow = recv; o.castShadow = cast; scene.add(o); return o; };
 
+// What the canal is lined with: photo, its repeat and bump, tint of the drawn fallback, colour of the cut edge, name when tapped.
+const LINING = {
+  concrete: { repeat: 1, ns: 0.9, tint: 0xffffff, edge: 0xdedcd6, name: 'Concrete lining' },
+  brick: { repeat: 2, ns: 1, tint: 0xc4694a, edge: 0xc4694a, name: 'Brick lining' },
+  stone: { repeat: 1.2, ns: 1.3, tint: 0xd8cdb0, edge: 0xd8cdb0, name: 'Stone pitching' },
+}[C.lined ? C.lining : ''];
 // canal body
+if (LINING) M.concrete.color.set(LINING.tint);
 add(strip(C.inner.y, C.inner.z, C.lined ? 3.0 : 4.0, C.lined ? 3.0 : 4.0), C.lined ? M.concrete : M.soil).userData.part = 'canal';
 for (const sg of [-1, 1]) {
   const ry = C.road.map((v) => sg * v).sort((a, b) => a - b);
@@ -320,7 +327,8 @@ for (const sg of [-1, 1]) {
   }
 }
 photo('soil', [M.soil], 1.3, 1.1); photo('earth', [M.strata], 0.7, 1.2);
-photo('road', [M.road], 1.5, 1.2); photo('concrete', [M.concrete], 1, 0.9);
+photo('road', [M.road], 1.5, 1.2);
+if (LINING) photo(C.lining, [M.concrete], LINING.repeat, LINING.ns);
 const wind = { value: 0 };
 // grass blades on banks and near fields (instanced)
 {
@@ -409,7 +417,7 @@ const cutLine = (lat, z, color, dashed) => {
   if (dashed) l.computeLineDistances();
   cut.add(l);
 };
-cutLine(C.inner.y, C.inner.z, C.lined ? 0xdedcd6 : 0x3b2a1a, false);
+cutLine(C.inner.y, C.inner.z, LINING ? LINING.edge : 0x3b2a1a, false);
 { const x = model.half(C.D); cutLine([-x, x], [C.D, C.D], 0xffffff, true); }   // design water level
 
 function swap(mesh, geometry) { mesh.geometry.dispose(); mesh.geometry = geometry; }
@@ -668,7 +676,7 @@ function describe(part, lat, z) {
       if (st.overtopping && Math.abs(lat) > C.road[0]) return ['Flood water', 'Canal has spilled over its bank'];
       return [`${currentAt(0, lat, Math.min(z, fieldFor ? fieldFor.wl : z)).toFixed(2)} m/s here`, `Water depth ${m2(Math.max(0, levelHere(0) - top))}, ${off}`];
     case 'silt': return [`Silt ${(100 * Math.max(0, st.silt - bed)).toFixed(0)} cm thick`, off];
-    case 'canal': return [C.lined ? 'Concrete lining' : 'Earth side slope', `${m2(z)} above bed, ${off}`];
+    case 'canal': return [LINING ? LINING.name : 'Earth side slope', `${m2(z)} above bed, ${off}`];
     case 'road': return ['Service road', `Bank top ${m2(BANK)} above bed`];
     case 'earth': return ['Soil below the canal', z >= 0 ? `${m2(z)} above bed level` : `${m2(-z)} below bed level`];
     default: return ['Natural ground', `${m2(C.ground)} above canal bed`];

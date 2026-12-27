@@ -11,6 +11,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import hydraulics as h  # noqa: E402
+import iscodes  # noqa: E402
 import viz_three  # noqa: E402
 
 SCRIPT = """
@@ -56,8 +57,18 @@ def test_section_page_has_no_unfilled_slots(des):
 
 def test_textures_are_served():
     """The 3D view asks for these by name, through Streamlit's static folder."""
-    for name in ("grass", "soil", "earth", "road", "concrete"):
+    for name in ("grass", "soil", "earth", "road", "concrete", "brick", "stone"):
         for suffix in ("", "_n"):
             assert os.path.exists(os.path.join(ROOT, "static", "textures", f"{name}{suffix}.webp"))
     with open(os.path.join(ROOT, ".streamlit", "config.toml"), encoding="utf-8") as f:
         assert "enableStaticServing = true" in f.read()
+
+
+def test_scene_follows_the_chosen_canal():
+    """Every lining the form offers has a look, and the ground sits where the chosen position puts it."""
+    d = h.lined_design(25, 1 / 5000, 0.018, "trapezoidal", 1.5)
+    looks = {name: viz_three.scene_data(d, 0.75, True, lining=name)["lining"] for name in iscodes.LININGS}
+    assert set(looks.values()) == {"concrete", "brick", "stone"} and set(viz_three.LOOK) <= set(looks)
+    cut, fill = (viz_three.scene_data(d, 0.75, True, position=p) for p in (iscodes.CUTTING, iscodes.FILLING))
+    assert cut["ground"] == cut["bank"] == d.D + 0.75 and fill["ground"] == 0
+    assert (cut["D"], cut["Q"], cut["S"]) == (d.D, d.Q, d.S)

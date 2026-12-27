@@ -12,18 +12,24 @@ import os
 import numpy as np
 
 import hydraulics as h
+import iscodes
 from palette import INK, LINING
 from viz3d import _profile
 
 _STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
+# Lining material in iscodes.LININGS -> how it looks in 3D. The others are concrete.
+LOOK = {"Burnt clay tile or brick": "brick", "Stone pitched": "stone"}
+
+
 def _half(des, v):
     return float(des.section.half_width(v))
 
 
-def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5, d_mm=0.32):
-    ground = 0.55 * des.D
+def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5, d_mm=0.32, lining=None, position=None):
+    # Natural ground: at bank top in cutting, at bed level in filling, part way when the position is not known.
+    ground = {iscodes.CUTTING: des.D + freeboard, iscodes.FILLING: 0.0}.get(position, 0.55 * des.D)
     P = _profile(des, freeboard, ground, levee_top=3.5, levee_slope=1.5, apron=40.0)
     width = 2 * _half(des, des.D + freeboard)
     iy, iz = P["inner"]
@@ -35,7 +41,7 @@ def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5, d
     return dict(
         ve=ve, length=max(45.0, 3.4 * width), amp=(0.16 * width if curved else 0.0), lined=bool(lined),
         inner=dict(y=iy.tolist(), z=iz.tolist()), road=P["road"].tolist(),
-        outer=dict(y=oy.tolist(), z=oz.tolist()), bank=P["bank"], ground=ground, far=P["far"],
+        outer=dict(y=oy.tolist(), z=oz.tolist()), bank=P["bank"], lining=LOOK.get(lining, "concrete"), ground=ground, far=P["far"],
         face=dict(y=fy.tolist(), top=fz.tolist(), bot=[base] * len(fz)),
         # hydraulics, for static/hydro.js
         D=des.D, S=des.S, n=des.n, Q=des.Q, V=des.V, freeboard=freeboard, dmm=d_mm,

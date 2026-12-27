@@ -9,12 +9,13 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Unlined: Q, aur mitti (Lacey), ya bed slope aur silt type (Kennedy), ya B/D ratio aur silt type (Kennedy).
    - Lined: Q, bed slope, lining material, lining ke peeche ki mitti. Trapezoidal ya triangular.
    - Rectangular (RCC): Q, bed slope, width B.
-   - Side slope, n, silt size, position aur freeboard me aam values pehle se bhari hain, badal sakte ho.
+   - Cutting ya filling (unlined aur lined me).
+   - Side slope, n, silt size aur freeboard me aam values pehle se bhari hain, badal sakte ho.
    - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.
    Result: dimension wala section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
    Input se design ka code: `designer.py`.
-2. **Live canal**: aapki design ki hui canal 3D me. Canal ke saath hi controls. Silt, chhoda gaya paani aur roughness ke sliders se paani ka level,
+2. **Live canal**: aapki design ki hui canal 3D me: wahi type, size, discharge, lining material (concrete, brick, stone) aur cutting ya filling. Canal ke saath hi controls. Silt, chhoda gaya paani aur roughness ke sliders se paani ka level,
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
    - **Play years**: saal aage badhte hain, silt jamti hai, capacity ka graph banta hai. **Desilt** se safai, kharcha judta jaata hai.
      "Desilt by itself at the limit" se canal limit pe khud saaf hoti hai.
@@ -53,7 +54,7 @@ Browser me `http://localhost:8501` khulega.
 - Design tab ka section: `static/section.src.js` aur `section.html`.
   Inme se koi `.js` file badalne ke baad `npm install` aur `npm run build` chalao.
 - `hydro.js` wahi Manning model hai jo `hydraulics.py` me hai. `tests/test_live_model.py` dono ke answers milata hai (Node.js chahiye).
-- Ghaas, mitti, concrete aur road ki photos [Poly Haven](https://polyhaven.com) se hain (CC0, free), `static/textures/` me. Photo load na ho to code se bana texture dikhta hai.
+- Ghaas, mitti, concrete, brick, stone aur road ki photos [Poly Haven](https://polyhaven.com) se hain (CC0, free), `static/textures/` me. Photo load na ho to code se bana texture dikhta hai.
 - Photos ke liye `.streamlit/config.toml` me `enableStaticServing = true` zaroori hai. Silt aur paani ki lehrein code se bante hain.
 - Geometry Python (`viz_three.py`) hydraulic design se banata hai, isliye 3D hamesha design ke exact section se match karta hai.
 - Browser me WebGL chahiye (Chrome, Edge, Firefox sab me hota hai).

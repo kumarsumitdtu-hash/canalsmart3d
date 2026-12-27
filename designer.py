@@ -27,6 +27,15 @@ NAMES = {"Q": "Design discharge Q", "soil": "Bed soil", "f_own": "Silt factor f"
          "ratio": "B/D ratio", "lining": "Lining material", "bank_soil": "Soil behind the lining", "B_rect": "Width B",
          "z": "Side slope", "n": "Roughness n", "d_mm": "Silt size", "freeboard": "Freeboard"}
 
+
+def usual_n(surface: str, lining: str | None = None) -> float:
+    """Roughness n to start from. For a lining it is the middle of its range in IS 10430 Table 1."""
+    if surface == LINED and lining:
+        lo, hi, _ = iscodes.LININGS[lining]
+        return round((lo + hi) / 2, 4)
+    return {UNLINED: 0.0225, LINED: 0.0165, RCC: 0.015}[surface]
+
+
 SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, soil="Standard silt", z=0.5, freeboard=None,
               position=iscodes.CUTTING)
 

@@ -49,6 +49,7 @@ inputs = state.get("inputs", dz.SAMPLE)
 case = dz.solve(inputs)
 des, lined, freeboard, d_mm, Q = case.des, case.lined, case.freeboard, case.d_mm, case.des.Q
 checks = case.checks()
+surface_has_position = designed and inputs["surface"] != dz.RCC      # the form does not ask it for RCC
 KIND = des.section.kind[0].lower() + des.section.kind[1:]
 
 
@@ -94,6 +95,13 @@ def input_form():
             state.setdefault("in_shape", dz.TRAPEZOIDAL)
             v["shape"] = st.radio("Shape", dz.SHAPES, key="in_shape", horizontal=True)
 
+        v["position"] = iscodes.CUTTING
+        if surface != dz.RCC:
+            state.setdefault("in_position", iscodes.CUTTING)
+            v["position"] = st.segmented_control("Canal position", [iscodes.CUTTING, iscodes.FILLING], key="in_position",
+                                                 required=True, help="Cutting: dug into the ground. Filling: carried "
+                                                 "between banks above the ground.")
+
         st.subheader("2. Your values")
         a, b = st.columns(2)
         with a:
@@ -128,9 +136,10 @@ def input_form():
                                     0.25, 0.5 if surface == dz.UNLINED else 1.5)
             if v.get("method") != dz.BY_SOIL:
                 with b:
-                    usual, name = {dz.UNLINED: (0.0225, "Kutter's n"), dz.LINED: (0.016, "Manning's n"),
-                                   dz.RCC: (0.015, "Manning's n")}[surface]
-                    v["n"] = number(name, f"n_{surface}", 0.010, 0.035, 0.0005, usual, format="%.4f")
+                    # One field per lining, so choosing another lining brings its own n.
+                    v["n"] = number("Kutter's n" if surface == dz.UNLINED else "Manning's n",
+                                    f"n_{surface}" + (f"_{v['lining']}" if v.get("lining") else ""),
+                                    0.010, 0.035, 0.0005, dz.usual_n(surface, v.get("lining")), format="%.4f")
                     if v.get("lining"):
                         lo, hi, _ = iscodes.LININGS[v["lining"]]
                         st.caption(f"IS 10430 gives {lo:.3f} to {hi:.3f} for this lining.")
@@ -139,9 +148,6 @@ def input_form():
             if v.get("shape") == dz.TRAPEZOIDAL:
                 with b:
                     v["ratio"] = number("B/D ratio", "ratio", 0.5, 15.0, 0.5, 2.0, help="Bed width divided by water depth")
-            v["position"] = iscodes.CUTTING
-            if surface != dz.RCC:
-                v["position"] = st.selectbox("Canal position", [iscodes.CUTTING, iscodes.FILLING], key="in_position")
             state.setdefault("in_fb_auto", True)
             v["freeboard"] = None
             if not st.toggle("Freeboard from the IS code", key="in_fb_auto"):
@@ -182,7 +188,8 @@ def section_metrics(des):
 # Each tab body is a fragment, so moving a control reruns that tab only.
 @st.fragment
 def live_tab(des, freeboard, lined, d_mm):
-    st.iframe(viz_three.html(viz_three.scene_data(des, freeboard, lined, d_mm=d_mm)), height="content",
+    st.iframe(viz_three.html(viz_three.scene_data(
+        des, freeboard, lined, d_mm=d_mm, lining=case.lining, position=inputs.get("position") if surface_has_position else None)), height="content",
               alt="Live 3D canal with silt, flow and roughness controls")
     rn = h.rouse_number(d_mm, des.section.props(des.D)[2], des.S)
     st.caption(f"Heights are drawn 1.5 times larger than widths. Rouse number at design flow is {rn:.2f}. "
@@ -219,7 +226,10 @@ tabs = st.tabs(["Design", "Live canal", "Compare canal types", "Soil type effect
 def which_canal():
     """On the tabs that use the design: say which canal this is."""
     st.caption(f"{'Your canal' if designed else 'Sample canal. Enter your own values in the Design tab'}: "
-               f"{KIND}, {Q:g} cumecs, {des.D:.2f} m deep.")
+               f"{KIND}, {Q:g} cumecs, depth {des.D:.2f} m, " + (f"bed width {des.B:.2f} m, " if des.B else "")
+               + f"slope 1 in {1 / des.S:,.0f}"
+               + (f", {inputs['lining'].lower()}" if inputs.get("lining") else "")
+               + (f", {inputs['position'].lower()}" if surface_has_position else "") + ".")
 
 
 with tabs[1]:
