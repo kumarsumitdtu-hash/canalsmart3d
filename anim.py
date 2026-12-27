@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from palette import BANK, DEEP, FOAM, LINING, SILT, WATER, WATER_LIGHT
+from palette import BANK, DEEP, FOAM, INK, LINING, SILT, WATER, WATER_LIGHT
 
 # Chart lines draw themselves when a tab opens; numbers settle in with them.
 PAGE_CSS = """
@@ -70,3 +70,17 @@ def header():
 @media (max-width:600px){{.cs-head h1{{font-size:1.7rem;padding-top:14px}}.cs-head p{{font-size:.92rem}}}}
 </style><div class="cs-head">{_img(svg, "", "")}
 <h1>CanalSmart 3D</h1><p>Design a canal section, then run it and watch silt cut its capacity.</p></div>"""
+
+
+def symbols():
+    """Canal section with the letters the design uses, shown until the user has entered values."""
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="600" fill="{INK}">
+<rect width="640" height="270" rx="6" fill="#eaf3f4"/>
+<path d="M0,60 H130 L250,210 H390 L510,60 H640 V270 H0Z" fill="{BANK}"/>
+<path d="M162,100 L250,210 H390 L478,100Z" fill="{WATER}"/>
+<g fill="none" stroke="#fff" stroke-width="1.5"><path d="M270,100V210M264,100h12M264,210h12M250,230H390M250,224v12M390,224v12"/></g>
+<g fill="none" stroke="{INK}" stroke-width="1.5"><path d="M320,60V100M314,60h12M162,84H300M340,84H478M162,78v12M478,78v12"/><path d="M130,60H510" stroke-dasharray="5 4" opacity=".5"/></g>
+<text x="282" y="160" fill="#fff">Water depth D</text><text x="320" y="254" fill="#fff" text-anchor="middle">Bed width B</text>
+<text x="320" y="46" text-anchor="middle">Freeboard</text><text x="168" y="76">Water surface</text>
+<text x="104" y="160" fill="#fff" text-anchor="middle">Side slope</text></svg>"""
+    return f'<div style="max-width:640px">{_img(svg, "Canal section showing water depth, bed width, side slope and freeboard", "")}</div>'

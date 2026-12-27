@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import anim
+import designer as dz
 import hydraulics as h
 import iscodes
 import palette
@@ -21,121 +22,159 @@ import viz_three
 st.set_page_config(page_title="CanalSmart 3D", layout="wide")
 st.html(anim.header())
 
-TYPES = ["Unlined: Lacey regime", "Unlined: Kennedy (slope known)", "Unlined: Kennedy (B/D known)",
-         "Lined triangular", "Lined trapezoidal", "Rectangular (RCC)"]
-OWN_F = "Enter silt factor f"
-CVR = {f"{name} (m = {m})": m for name, m in h.CVR_TABLE}
-CVR_LABEL = {m: label for label, m in CVR.items()}
-
 # Garg's solved examples: the inputs to load, and the printed answers to compare with.
 EXAMPLES = {
     "Ex 4.6": dict(
-        inputs=dict(ctype=TYPES[1], Q=50.0, cvr=CVR_LABEL[1.1], n_kutter=0.023, z=0.5, inv_k=4000),
+        inputs=dict(surface=dz.UNLINED, method=dz.BY_SLOPE, Q=50.0, cvr=dz.CVR_LABEL[1.1], n=0.023, z=0.5, inv=4000),
         book={"Depth D (m)": 2.70, "Bed width B (m)": 14.14},
         note="The book's last step uses D = 2.8 m in place of 2.7 m. With 2.7 m its bed width is 14.86 m. "
              "The app iterates further, to D = 2.66 m, which needs 15.30 m."),
     "Ex 4.7": dict(
-        inputs=dict(ctype=TYPES[2], Q=40.0, cvr=CVR_LABEL[1.0], n_kutter=0.023, z=0.5, ratio=2.5),
+        inputs=dict(surface=dz.UNLINED, method=dz.BY_RATIO, Q=40.0, cvr=dz.CVR_LABEL[1.0], n=0.023, z=0.5, ratio=2.5),
         book={"Depth D (m)": 3.34, "Bed width B (m)": 8.35, "Bed slope, 1 in": 3700}, note=""),
     "Ex 4.9": dict(
-        inputs=dict(ctype=TYPES[0], Q=50.0, soil=OWN_F, f_own=1.1, z=0.5),
+        inputs=dict(surface=dz.UNLINED, method=dz.BY_SOIL, Q=50.0, soil=dz.OWN_F, f_own=1.1, z=0.5),
         book={"Velocity V (m/s)": 0.869, "Depth D (m)": 1.65, "Bed slope, 1 in": 5420},
         note="The book prints (19.3 - 15.6)/2 as 1.65 m. It is 1.85 m. The rest of the gap is its area, "
              "printed as 56.3 m² where 50/0.869 is 57.5 m²."),
 }
 
+# ---------------------------------------------------------------------------
+# Design inputs. Every canal in the app comes from `inputs`, the last set the user designed with.
+# Until then it is a sample canal, and the page says so.
+# ---------------------------------------------------------------------------
+state = st.session_state
+designed = "inputs" in state
+inputs = state.get("inputs", dz.SAMPLE)
+case = dz.solve(inputs)
+des, lined, freeboard, d_mm, Q = case.des, case.lined, case.freeboard, case.d_mm, case.des.Q
+checks = case.checks()
+KIND = des.section.kind[0].lower() + des.section.kind[1:]
+
 
 def load_example(name):
-    st.session_state.update(EXAMPLES[name]["inputs"])
+    """Fill the form with a book example and design it at once."""
+    for key in FORM_KEYS:
+        state.pop(f"in_{key}", None)
+    ex = EXAMPLES[name]["inputs"]
+    state.update({f"in_{k}": v for k, v in ex.items() if k not in PER_SURFACE})
+    state.update({f"in_{k}_{ex['surface']}": v for k, v in ex.items() if k in PER_SURFACE})
+    state["inputs"] = dict(ex, d_mm=0.32, freeboard=None, position=iscodes.CUTTING)
 
 
-def number(label, key, lo, hi, default, step, **kw):
-    st.session_state.setdefault(key, default)
-    return st.number_input(label, lo, hi, step=step, key=key, **kw)
+# Usual values differ between an earth and a lined canal, so these fields are kept apart for each.
+PER_SURFACE = ("z", "n")
+FORM_KEYS = ["surface", "method", "shape", "Q", "soil", "f_own", "cvr", "inv", "ratio", "lining", "bank_soil", "B_rect",
+             "d_mm", "position", "fb_auto", "freeboard"] + [f"{k}_{s}" for k in PER_SURFACE for s in dz.SURFACES]
 
 
-# ---------------------------------------------------------------------------
-# Sidebar: design inputs
-# ---------------------------------------------------------------------------
-with st.sidebar:
-    st.caption("Load a solved example from Garg")
+def number(label, key, lo, hi, step, usual=None, **kw):
+    """Number field. Without a usual value it starts empty, for the user to fill."""
+    if usual is not None:
+        state.setdefault(f"in_{key}", usual)
+    return st.number_input(label, lo, hi, value=None, step=step, key=f"in_{key}", **kw)
+
+
+def choose(label, options, key, **kw):
+    return st.selectbox(label, options, index=None, placeholder="Choose", key=f"in_{key}", **kw)
+
+
+@st.fragment
+def input_form():
+    """Asks only for what this kind of canal needs. The page is redesigned when the button is pressed."""
+    v = {}
+    with st.container(border=True):
+        st.subheader("1. What kind of canal?")
+        state.setdefault("in_surface", dz.UNLINED)
+        v["surface"] = surface = st.segmented_control("Canal surface", dz.SURFACES, key="in_surface", required=True)
+        if surface == dz.UNLINED:
+            state.setdefault("in_method", dz.BY_SOIL)
+            v["method"] = st.radio("What do you know about the site?", dz.METHODS, key="in_method")
+        elif surface == dz.LINED:
+            state.setdefault("in_shape", dz.TRAPEZOIDAL)
+            v["shape"] = st.radio("Shape", dz.SHAPES, key="in_shape", horizontal=True)
+
+        st.subheader("2. Your values")
+        a, b = st.columns(2)
+        with a:
+            v["Q"] = number("Design discharge Q (cumecs)", "Q", 0.5, 500.0, 0.5, placeholder="e.g. 50")
+        with b:
+            if v.get("method") == dz.BY_SOIL:
+                v["soil"] = choose("Bed soil", list(dz.SOILS) + [dz.OWN_F], "soil", help="Garg Table 4.6")
+            elif v.get("method") == dz.BY_RATIO:
+                v["ratio"] = number("B/D ratio", "ratio", 0.5, 15.0, 0.5, placeholder="e.g. 2.5",
+                                    help="Bed width divided by water depth")
+            else:
+                v["inv"] = number("Bed slope: 1 in", "inv", 500, 20000, 100, placeholder="e.g. 4000",
+                                  help="4000 means the bed falls 1 m in 4000 m")
+        if v.get("soil") == dz.OWN_F:
+            v["f_own"] = number("Silt factor f", "f_own", 0.3, 3.0, 0.05, placeholder="e.g. 1.1")
+        elif v.get("soil"):
+            d = dz.SOILS[v["soil"]]
+            st.caption(f"Mean particle size {d:.2f} mm, so silt factor f = 1.76 √d = {h.silt_factor(d):.2f}")
+        if v.get("method") in (dz.BY_SLOPE, dz.BY_RATIO):
+            v["cvr"] = choose("Silt type", list(dz.CVR), "cvr", help="Sets the critical velocity ratio m, Garg Table 4.2")
+        if surface == dz.LINED:
+            v["lining"] = choose("Lining material", list(iscodes.LININGS), "lining")
+            v["bank_soil"] = choose("Soil behind the lining", list(iscodes.LINED_SLOPES), "bank_soil")
+        elif surface == dz.RCC:
+            v["B_rect"] = number("Width B (m)", "B_rect", 0.5, 30.0, 0.5, placeholder="e.g. 6")
+
+        with st.expander("Usual values, already filled in. Change them if yours differ."):
+            a, b = st.columns(2)
+            if surface != dz.RCC:
+                with a:
+                    v["z"] = number("Side slope (H:1V)", f"z_{surface}", *((0.0, 3.0) if surface == dz.UNLINED else (1.0, 3.0)),
+                                    0.25, 0.5 if surface == dz.UNLINED else 1.5)
+            if v.get("method") != dz.BY_SOIL:
+                with b:
+                    usual, name = {dz.UNLINED: (0.0225, "Kutter's n"), dz.LINED: (0.016, "Manning's n"),
+                                   dz.RCC: (0.015, "Manning's n")}[surface]
+                    v["n"] = number(name, f"n_{surface}", 0.010, 0.035, 0.0005, usual, format="%.4f")
+                    if v.get("lining"):
+                        lo, hi, _ = iscodes.LININGS[v["lining"]]
+                        st.caption(f"IS 10430 gives {lo:.3f} to {hi:.3f} for this lining.")
+                with a:
+                    v["d_mm"] = number("Silt size in water (mm)", "d_mm", 0.05, 2.0, 0.01, 0.32)
+            if v.get("shape") == dz.TRAPEZOIDAL:
+                with b:
+                    v["ratio"] = number("B/D ratio", "ratio", 0.5, 15.0, 0.5, 2.0, help="Bed width divided by water depth")
+            v["position"] = iscodes.CUTTING
+            if surface != dz.RCC:
+                v["position"] = st.selectbox("Canal position", [iscodes.CUTTING, iscodes.FILLING], key="in_position")
+            state.setdefault("in_fb_auto", True)
+            v["freeboard"] = None
+            if not st.toggle("Freeboard from the IS code", key="in_fb_auto"):
+                v["freeboard"] = number("Freeboard (m)", "freeboard", 0.1, 2.0, 0.05, 0.5)
+            elif v["Q"]:
+                fb, clause = iscodes.min_freeboard(v["Q"], surface != dz.UNLINED)
+                st.caption(f"{fb:.2f} m ({clause})")
+
+        if st.button("Design this canal", type="primary", width="stretch"):
+            try:
+                dz.solve(v)
+            except ValueError as e:
+                st.error(str(e))
+            else:
+                state["inputs"] = v
+                st.rerun()
+        elif designed and any(inputs.get(k) != x for k, x in v.items()):
+            st.caption(":orange[You changed a value. Press the button to design again.]")
+    st.caption("Or try a solved example from Garg")
     with st.container(horizontal=True, gap="small"):
-        for name in EXAMPLES:
-            st.button(name, on_click=load_example, args=(name,))
-    st.header("Design inputs")
-    ctype = st.selectbox("Canal type", TYPES, key="ctype")
-    Q = number("Design discharge Q (cumecs)", "Q", 0.5, 500.0, 10.0, 0.5)
-    lined = not ctype.startswith("Unlined")
-    fb_min, fb_clause = iscodes.min_freeboard(Q, lined)
-    if st.toggle("Freeboard from the IS code", True, key="fb_auto"):
-        freeboard = fb_min
-        st.caption(f"{fb_min:.2f} m ({fb_clause})")
-    else:
-        freeboard = number("Freeboard (m)", "freeboard", 0.1, 2.0, 0.5, 0.05)
-    position = iscodes.CUTTING
-    if not ctype.startswith("Rectangular"):
-        position = st.selectbox("Canal position", [iscodes.CUTTING, iscodes.FILLING], key="position")
-    lining, bank_soil, n_k = next(iter(iscodes.LININGS)), None, None
-    d_mm = 0.32
-    try:
-        if ctype == "Unlined: Lacey regime":
-            st.session_state.setdefault("soil", "Standard silt")
-            soil = st.selectbox("Soil (Garg Table 4.6)", [s for s, _ in h.SOIL_TABLE] + [OWN_F], key="soil")
-            if soil == OWN_F:
-                f = number("Silt factor f", "f_own", 0.3, 3.0, 1.0, 0.05)
-                d_mm = (f / 1.76) ** 2
-            else:
-                d_mm = dict(h.SOIL_TABLE)[soil]
-                f = h.silt_factor(d_mm)
-            st.caption(f"Mean particle size {d_mm:.2f} mm, silt factor f = {f:.2f}")
-            z = number("Side slope z (H:1V)", "z", 0.0, 3.0, 0.5, 0.25)
-            des = h.lacey(Q, f, z)
-        elif ctype.startswith("Unlined: Kennedy"):
-            st.session_state.setdefault("cvr", CVR_LABEL[1.1])
-            m = CVR[st.selectbox("Silt type, CVR m (Garg Table 4.2)", list(CVR), key="cvr")]
-            n_k = number("Kutter's n", "n_kutter", 0.015, 0.035, 0.0225, 0.0005, format="%.4f")
-            z = number("Side slope z (H:1V)", "z", 0.0, 3.0, 0.5, 0.25)
-            d_mm = number("Silt size for transport check d (mm)", "d_k", 0.05, 2.0, 0.32, 0.01)
-            if "slope" in ctype:
-                inv = number("Bed slope: 1 in", "inv_k", 500, 20000, 4000, 100)
-                des = h.kennedy_given_slope(Q, 1 / inv, m, n_k, z)
-            else:
-                ratio = number("B/D ratio", "ratio", 1.0, 15.0, 2.5, 0.5)
-                des = h.kennedy_given_ratio(Q, ratio, m, n_k, z)
-        else:
-            inv = number("Bed slope: 1 in", "inv_l", 500, 20000, 5000, 100)
-            if ctype.startswith("Lined"):
-                lining = st.selectbox("Lining", list(iscodes.LININGS), key="lining")
-                bank_soil = st.selectbox("Soil behind the lining", list(iscodes.LINED_SLOPES), index=1, key="bank_soil")
-                n = number("Manning's n", "n_lined", 0.010, 0.030, 0.016, 0.001, format="%.3f")
-            else:
-                n = number("Manning's n", "n_rect", 0.010, 0.030, 0.015, 0.001, format="%.3f")
-            d_mm = number("Silt size in water d (mm)", "d_l", 0.05, 2.0, 0.32, 0.01)
-            if ctype == "Lined triangular":
-                cot = number("Side slope cot(theta) (H:1V)", "cot", 1.0, 2.0, 1.25, 0.05)
-                des = h.lined_design(Q, 1 / inv, n, "triangular", cot)
-            elif ctype == "Lined trapezoidal":
-                cot = number("Side slope cot(theta) (H:1V)", "cot", 1.0, 2.0, 1.25, 0.05)
-                bd = number("B/D ratio", "bd", 0.5, 10.0, 2.0, 0.5)
-                des = h.lined_design(Q, 1 / inv, n, "trapezoidal", cot, B_over_D=bd)
-            else:
-                B = number("Width B (m)", "B_rect", 0.5, 30.0, 6.0, 0.5)
-                des = h.rect_design(Q, 1 / inv, n, B)
-    except ValueError as e:
-        st.error(str(e))
-        st.stop()
+        if any([st.button(name, on_click=load_example, args=(name,)) for name in EXAMPLES]):
+            st.rerun()
 
-checks = (iscodes.check_lined(des, freeboard, lining, bank_soil, position) if lined
-          else iscodes.check_unlined(des, freeboard, position, n_k))
+
 STATUS_ICON = {"PASS": ":green[✓ PASS]", "FAIL": ":red[✕ FAIL]", "CHECK": ":orange[! CHECK]"}
 
 
 def section_metrics(des):
-    A, _, _, T = des.section.props(des.D)
+    A = des.section.props(des.D)[0]
     values = [("Depth D", f"{des.D:.2f} m"), ("Bed width B", f"{des.B:.2f} m" if des.B else "n/a"),
               ("Bed slope", f"1 in {1/des.S:,.0f}"), ("Velocity V", f"{des.V:.2f} m/s"),
-              ("Area A", f"{A:.2f} m²"), ("Top width", f"{T:.2f} m")]
-    with st.container(horizontal=True, gap="large"):
+              ("Area A", f"{A:.2f} m²")]
+    with st.container(horizontal=True, gap="medium"):
         for label, value in values:
             st.metric(label, value, width="content")
 
@@ -161,9 +200,9 @@ def live_tab(des, freeboard, lined, d_mm):
 
 
 def example_check(des):
-    """Book answer beside ours, while the inputs still match a loaded example."""
+    """Book answer beside ours, when the inputs are those of an example."""
     for name, ex in EXAMPLES.items():
-        if all(st.session_state.get(k) == v for k, v in ex["inputs"].items()):
+        if all(inputs.get(k) == v for k, v in ex["inputs"].items()):
             ours = {"Depth D (m)": des.D, "Bed width B (m)": des.B, "Velocity V (m/s)": des.V,
                     "Bed slope, 1 in": 1 / des.S}
             st.subheader(f"Garg {name}: book and this app")
@@ -174,29 +213,29 @@ def example_check(des):
             return
 
 
-tabs = st.tabs(["Live canal", "Design", "Compare canal types", "Soil type effect",
+tabs = st.tabs(["Design", "Live canal", "Compare canal types", "Soil type effect",
                 "Silting over time", "Lining economics", "About"])
 
-with tabs[0]:
+def which_canal():
+    """On the tabs that use the design: say which canal this is."""
+    st.caption(f"{'Your canal' if designed else 'Sample canal. Enter your own values in the Design tab'}: "
+               f"{KIND}, {Q:g} cumecs, {des.D:.2f} m deep.")
+
+
+with tabs[1]:
+    which_canal()
     live_tab(des, freeboard, lined, d_mm)
 
 # ---------------------------------------------------------------------------
 # Design
 # ---------------------------------------------------------------------------
-with tabs[1]:
+def report():
+    """Everything below the drawing: working, code checks, downloads."""
     A, P, R, T = des.section.props(des.D)
-    section_metrics(des)
     example_check(des)
-    left, right = st.columns([3, 2])
-    with left:
-        st.iframe(viz_three.section_html(des, freeboard), height="content",
-                  alt="Cross-section with a water level that can be moved")
-        st.caption(f"{des.section.kind}. Heights are drawn twice as large as widths. "
-                   "Discharge at each depth is from Manning's formula with this design's n.")
-    with right:
-        st.subheader("Step-by-step solution")
-        for i, s in enumerate(des.steps, 1):
-            st.markdown(f"{i}. {s}")
+    st.subheader("Step-by-step solution")
+    for i, s in enumerate(des.steps, 1):
+        st.markdown(f"{i}. {s}")
     st.subheader("IS code check")
     n_status = {k: sum(c.status == k for c in checks) for k in STATUS_ICON}
     st.write(f"{n_status['PASS']} pass, {n_status['FAIL']} fail, {n_status['CHECK']} need your judgement.")
@@ -237,6 +276,28 @@ with tabs[1]:
                        "canal_design.csv")
     st.download_button("Download IS code check (CSV)",
                        pd.DataFrame([vars(c) for c in checks]).to_csv(index=False), "is_code_check.csv")
+
+
+with tabs[0]:
+    form, result = st.columns([2, 3], gap="large")
+    with form:
+        input_form()
+    with result:
+        if designed:
+            st.subheader(f"Your canal: {KIND}, {Q:g} cumecs")
+            section_metrics(des)
+            st.iframe(viz_three.section_html(des, freeboard), height="content",
+                      alt="Cross-section with a water level that can be moved")
+            st.caption("Heights are drawn twice as large as widths. "
+                       "Discharge at each depth is from Manning's formula with this design's n.")
+        else:
+            st.subheader("What you will get")
+            st.html(anim.symbols())
+            st.write("Fill in your values and press **Design this canal**. The app works out the water depth D, "
+                     "bed width B, bed slope S and velocity V, draws the section to size, shows every step and "
+                     "checks it against the IS code.")
+    if designed:
+        report()
 
 
 # ---------------------------------------------------------------------------
@@ -382,6 +443,7 @@ def time_tab(des):
 
 
 with tabs[4]:
+    which_canal()
     time_tab(des)
 
 

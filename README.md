@@ -5,7 +5,16 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
 
 ## Kya kya hai (7 tabs)
 
-1. **Live canal**: 3D canal ke saath hi controls. Silt, chhoda gaya paani aur roughness ke sliders se paani ka level,
+1. **Design**: user apni values bharta hai, phir **Design this canal** dabata hai. Form sirf wahi poochta hai jo us canal ke liye chahiye:
+   - Unlined: Q, aur mitti (Lacey), ya bed slope aur silt type (Kennedy), ya B/D ratio aur silt type (Kennedy).
+   - Lined: Q, bed slope, lining material, lining ke peeche ki mitti. Trapezoidal ya triangular.
+   - Rectangular (RCC): Q, bed slope, width B.
+   - Side slope, n, silt size, position aur freeboard me aam values pehle se bhari hain, badal sakte ho.
+   - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.
+   Result: dimension wala section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
+   **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
+   Input se design ka code: `designer.py`.
+2. **Live canal**: aapki design ki hui canal 3D me. Canal ke saath hi controls. Silt, chhoda gaya paani aur roughness ke sliders se paani ka level,
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
    - **Play years**: saal aage badhte hain, silt jamti hai, capacity ka graph banta hai. **Desilt** se safai, kharcha judta jaata hai.
      "Desilt by itself at the limit" se canal limit pe khud saaf hoti hai.
@@ -17,8 +26,6 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - 6 camera views: Overview, Section, On the bank, From above, Ride the flow, Underwater.
    - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
-2. **Design**: 6 canal types. Result, 2D section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
-   Sidebar ke **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
 4. **Soil type effect**: Garg Table 4.6 ki mitti chuno, uski Lacey canal baaki ke upar highlight hoti hai.
 5. **Silting over time**: silting rate se capacity vs saal, aur kab desilting chahiye.
