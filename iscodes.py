@@ -56,6 +56,7 @@ LINED_SLOPES = {
     "Clayey soil": {CUTTING: (1.5, 2.0), FILLING: (1.5, 2.5)},
     "Rock": {CUTTING: (0.25, 0.5), FILLING: (0.25, 0.5)},
 }
+LINED_SLOPES_UP_TO = 6.0        # m, note under that table
 
 # IS 7112 cl 4.2.1 for alluvial soil, and IS 4701 cl 5.1.3.1 (p. 7) for each soil: side slopes H:V as (min, max).
 # Rock is left out: Lacey and Kennedy are for canals in alluvial soil.
@@ -191,11 +192,17 @@ def check_thickness(lining: str, Q: float, D: float, t: float) -> Check:
             status = CHECK
             note = (f"Enough for {Q:g} cumecs ({by_Q[3]} to {by_Q[4]} mm), but that row of the table is only for water up "
                     f"to {by_Q[2]:g} m deep. This canal is {D:.2f} m deep, so use at least {lo} mm.")
+        max_Q, max_D = CONCRETE_THICKNESS[-1][1:3]
+        if (Q > max_Q or D > max_D) and lo <= t:
+            status = CHECK
+            limit = f"{lo} to {hi} mm, for {max_Q} cumecs and {max_D:g} m depth"
+            note = (f"The table stops at {max_Q} cumecs and {max_D:g} m of water, so the code gives no thickness for this canal. "
+                    "The range shown is its last row. Fix the thickness by a separate design.")
     if lining == "Burnt clay tile or brick" and TILE_BED <= t < lo:
         status, note = CHECK, f"Enough for a single layer of tile in the bed only. The sides need at least {lo} mm."
     elif status == PASS and t < lo - 1e-9:
         status, note = FAIL, f"Too thin. Use at least {lo:g} mm."
-    elif t > hi + 1e-9:
+    elif status == PASS and t > hi + 1e-9:
         status, note = CHECK, "Thicker than the code gives. Strong enough, but it costs more."
     if "precast" in lining:
         note = f"{note} The table is for concrete cast in place. For precast tiles, use the thickness of the tile.".strip()
@@ -313,7 +320,13 @@ def check_lined(des: h.Design, freeboard: float, lining: str, soil: str | None =
         out.append(check_thickness(lining, des.Q, des.D, thickness))
 
     if "cot_theta" in des.section.params:
-        out.append(check_slope(des.section.params["cot_theta"], soil, position, True))
+        slope = check_slope(des.section.params["cot_theta"], soil, position, True)
+        height = des.D + freeboard
+        if slope.status == PASS and height > LINED_SLOPES_UP_TO:
+            slope.status = CHECK
+            slope.note = (f"Table 2 is for cutting or bank up to {LINED_SLOPES_UP_TO:g} m high. This canal needs at least "
+                          f"{height:.2f} m, so the code asks for a special study of slope stability.")
+        out.append(slope)
         if des.section.kind == "Lined triangular":
             out.append(Check("Section shape", "Rounded bottom", "cup shape, up to 3 cumecs as far as possible", "IS 10430 cl 8.8.1",
                              PASS if des.Q <= 3 else CHECK,

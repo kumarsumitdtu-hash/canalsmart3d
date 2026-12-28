@@ -154,3 +154,21 @@ def test_only_a_lacey_design_is_judged_by_silt_size():
 def test_critical_velocity_ratio_names_the_silt(m, says, want):
     k = c.check_cvr(m)
     assert k.value.startswith(says) and k.status == want
+
+
+@pytest.mark.parametrize("Q, D, t, want", [
+    (700, 9.0, 125, c.PASS), (701, 8.0, 125, c.CHECK), (1133, 7.33, 125, c.CHECK), (1133, 7.33, 200, c.CHECK),
+    (600, 9.5, 125, c.CHECK), (1133, 7.33, 100, c.FAIL)])
+def test_concrete_thickness_past_the_end_of_the_table_is_never_a_pass(Q, D, t, want):
+    k = c.check_thickness(CONCRETE, Q, D, t)
+    assert k.status == want
+    if Q > 700 and want == c.CHECK:
+        assert "stops at 700 cumecs" in k.note
+
+
+def test_lined_side_slope_above_six_metres_needs_a_special_study():
+    small, narmada = h.lined_design(50, 1 / 5000, 0.0165, "trapezoidal", 2.0), \
+        h.lined_design(1133, 1 / 12000, 0.018, "trapezoidal", 2.0, B_over_D=9.97)
+    assert status(c.check_lined(small, 0.75, CONCRETE, "Sandy loam"), "Side slope") == c.PASS
+    slope = next(k for k in c.check_lined(narmada, 0.75, CONCRETE, "Sandy loam") if k.item.startswith("Side slope"))
+    assert slope.status == c.CHECK and "special study" in slope.note
