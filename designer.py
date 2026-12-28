@@ -38,7 +38,7 @@ def usual_n(surface: str, lining: str | None = None, Q: float | None = None) -> 
     return {LINED: 0.0165, RCC: 0.015}[surface]
 
 
-# Silt carried by the water, when the design does not fix it. It only matters after the design, in the Live canal.
+# Silt carried by the water, when the design does not fix it. It only matters after the design, in the 3D design tab.
 STANDARD_SILT = SOILS["Standard silt"]
 
 SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, d_mm=STANDARD_SILT, z=0.5, freeboard=None,

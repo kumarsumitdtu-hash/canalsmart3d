@@ -222,7 +222,7 @@ def live_tab(des, freeboard, lined, d_mm):
                                help="Only for the silt in this view. It does not change the design.")
     st.iframe(viz_three.html(viz_three.scene_data(
         des, freeboard, lined, d_mm=d_mm, lining=case.lining, position=inputs.get("position") if surface_has_position else None)), height="content",
-              alt="Live 3D canal with silt, flow and roughness controls")
+              alt="3D canal with flow and roughness controls")
     rn = h.rouse_number(d_mm, des.section.props(des.D)[2], des.S)
     st.caption(f"Heights are drawn 1.5 times larger than widths. Rouse number at design flow is {rn:.2f}. "
                f"{h.transport_mode(rn)}.")
@@ -257,7 +257,7 @@ def example_check(des):
             return
 
 
-tabs = st.tabs(["Design", "Live canal", "Compare canal types", "Soil type effect",
+tabs = st.tabs(["Design", "3D design", "Compare canal types", "Soil type effect",
                 "Silting over time", "Lining economics", "About"])
 
 def which_canal():
@@ -566,7 +566,7 @@ with tabs[6]:
 - Silting: flat deposit of thickness s inside the designed section; capacity by Manning with the
   design-calibrated n, optionally increased for bed forms and weeds
 - Sediment transport mode: Rouse number w / (0.4 u*), fall velocity by Ferguson and Church (2004)
-- Live canal: the same Manning model runs in the browser and is tested against the Python one
+- 3D design: the same Manning model runs in the browser and is tested against the Python one
 - Gate wave: Saint-Venant equations, finite volumes with HLL fluxes, shown 30 times faster than real
 - Velocity in the section: log law of the wall, with its mean set to the Manning velocity
 - Silt grains: fall velocity against turbulent mixing (random walk), which gives the Rouse profile

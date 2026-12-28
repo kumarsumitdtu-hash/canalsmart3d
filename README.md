@@ -15,13 +15,13 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - n, B/D ratio aur freeboard me aam values pehle se bhari hain, badal sakte ho.
    - IS code check chuni hui canal ka hi dikhta hai, inputs ke saamne. Unlined: IS 7112, IS 4701. Lined: IS 10430 aur lining ka code.
    - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.
-   - Silt size design me nahi poochte, kyunki usse section nahi badalta. Woh Live canal me hai (Lacey me user ki silt size se aata hai).
+   - Silt size design me nahi poochte, kyunki usse section nahi badalta. Woh 3D design me hai (Lacey me user ki silt size se aata hai).
    - **Silt type** (Kennedy): user m bharta hai, check Garg Table 4.2 se silt ka naam batata hai. 0.7 se 1.3 (Garg ki recommended values) PASS, bahar CHECK.
    - **Silt type** (Lacey): check batata hai ki size kis material ka hai (Garg Table 4.6). Silt, sand ya bajri PASS, gravel ya 0.05 mm se baareek CHECK, boulders FAIL. Yeh hadd kisi IS code me nahi hai: Garg art. 4.7.4.2 ki shart (loose alluvium) se app ne li hai.
    Result: dimension wala section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
    Input se design ka code: `designer.py`.
-2. **Live canal**: aapki design ki hui canal 3D me: wahi type, size, discharge, lining material (concrete, brick, stone) aur cutting ya filling. Canal ke saath hi controls. Chhode gaye paani aur roughness ke controls se paani ka level,
+2. **3D design**: aapki design ki hui canal 3D me: wahi type, size, discharge, lining material (concrete, brick, stone) aur cutting ya filling. Canal ke saath hi controls. Chhode gaye paani aur roughness ke controls se paani ka level,
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
    - **Roughness n, with grass and weeds** (unlined): box ke upar IS 7112 ki range dikhti hai (normal values, 0.018 se 0.080), user apna n bharta hai. Uske baad app batata hai ki IS 7112 Annex D, Table 3 ki normal value ke hisab se sabse paas kaunsi haalat hai (saaf se ghane weeds tak). Lined aur RCC ke liye yeh table nahi hai, wahan % ka slider hai.
    - **Play years**: saal aage badhte hain, silt jamti hai, capacity ka graph banta hai. **Desilt** se safai, kharcha judta jaata hai.
