@@ -130,7 +130,7 @@ def input_form():
         st.subheader(f"2. Inputs for {AN[surface]} canal")
         a, b = st.columns(2)
         with a:
-            v["Q"] = number("Design discharge Q (cumecs)", "Q", 0.5, 500.0, 0.5, placeholder="e.g. 50")
+            v["Q"] = number("Design discharge Q (cumecs)", "Q", 0.5, 1500.0, 0.5, placeholder="e.g. 50")
         with b:
             if v.get("method") == dz.BY_SOIL:
                 v["d_mm"] = number("Silt size (mm)", "d_mm", 0.01, 200.0, 0.01, format="%g", placeholder="Enter value",
