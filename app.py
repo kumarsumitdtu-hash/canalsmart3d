@@ -1,7 +1,7 @@
 """
 CanalSmart 3D: canal section design and silting impact simulator.
 Run:  streamlit run app.py
-Theory: S.K. Garg (Ch 4, 5). Code checks: iscodes.py (IS 7112, IS 10430, IS 4839, IS 9447).
+Theory: S.K. Garg (Ch 4, 5). Code checks: iscodes.py (IS 7112, IS 10430, IS 4839).
 """
 import math
 import pathlib
@@ -263,8 +263,7 @@ def example_check(des):
             return
 
 
-tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if",
-                "Lining economics", "About"])
+tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if", "About"])
 
 def which_canal():
     """On the tabs that use the design: say which canal this is."""
@@ -655,55 +654,9 @@ with tabs[3]:
 
 
 # ---------------------------------------------------------------------------
-# Lining economics
-# ---------------------------------------------------------------------------
-@st.fragment
-def economics_tab():
-    st.write("Garg art 5.3, eqs 5.1 to 5.4. Defaults are Garg Example 5.1 (answer: B/C = 1.35).")
-    c1, c2, c3 = st.columns(3)
-    su = c1.number_input("Seepage, unlined (cumecs per million m2)", 0.0, 20.0, 3.3)
-    sl = c1.number_input("Seepage, lined (cumecs per million m2)", 0.0, 5.0, 0.01)
-    wp = c1.number_input("Wetted perimeter, unlined (m)", 0.5, 200.0, 18.8)
-    lp = c2.number_input("Lining perimeter (m)", 0.5, 200.0, 18.5)
-    rev = c2.number_input("Revenue per cumec of water (Rs)", 0.0, 1e7, 3.5e5, 1e4)
-    mu = c2.number_input("Maintenance of unlined canal (Rs per m2 per year)", 0.0, 100.0, 0.1)
-    p = c3.number_input("Fraction of maintenance saved", 0.0, 1.0, 0.4)
-    cost = c3.number_input("Lining cost (Rs per m2)", 1.0, 10000.0, 18.0)
-    life = c3.number_input("Life of lining (years)", 1, 100, 40)
-    rint = c3.number_input("Interest rate (%)", 0.0, 20.0, 5.0)
-    lo, hi = iscodes.UNLINED_SEEPAGE_RANGE
-    if not lo <= su <= hi:
-        st.warning(f"IS 9447:1980 cl 0.3 (replaced by a 2023 edition, not checked here) puts the usual seepage from unlined canals in India at {lo:g} to {hi:g} "
-                   f"cumecs per million m². {su:g} is outside that.")
-    e = h.lining_bc_ratio(su, sl, wp, lp, rev, mu, p, cost, life, rint)
-    with st.container(horizontal=True, gap="large"):
-        for label, value in [("Annual benefits per km", f"Rs {e['benefits']:,.0f}"),
-                             ("Annual costs per km", f"Rs {e['costs']:,.0f}"),
-                             ("B/C ratio", f"{e['bc']:.2f}"),
-                             ("Water saved per km", f"{e['saved_cumec']:.4f} cumecs")]:
-            st.metric(label, value, width="content")
-    even = cost * e["bc"]  # costs are proportional to the lining rate
-    st.write(f"Lining pays for itself up to Rs {even:,.1f} per m2. At Rs {cost:,.1f} it is "
-             f"{'justified' if e['bc'] > 1 else 'not justified'}.")
-    rates = np.linspace(0.3, 2.5, 60) * max(even, cost) / 1.5
-    fig = go.Figure(go.Scatter(x=rates, y=even / rates, mode="lines", line=dict(color=palette.WATER, width=2.5),
-                               hovertemplate="Rs %{x:,.1f} per m2: B/C %{y:.2f}<extra></extra>"))
-    fig.add_trace(go.Scatter(x=[cost], y=[e["bc"]], mode="markers", marker=dict(size=12, color=palette.SILT),
-                             hovertemplate="Your inputs: B/C %{y:.2f}<extra></extra>"))
-    fig.add_hline(y=1, line_dash="dash", annotation_text="break-even")
-    fig.update_layout(xaxis_title="Lining cost (Rs per m2)", yaxis_title="B/C ratio", height=330,
-                      showlegend=False, margin=dict(t=20))
-    st.plotly_chart(fig, width="stretch", key="bc")
-
-
-with tabs[4]:
-    economics_tab()
-
-
-# ---------------------------------------------------------------------------
 # About
 # ---------------------------------------------------------------------------
-with tabs[5]:
+with tabs[4]:
     st.markdown("""
 **Methods used**
 - Kennedy: V0 = 0.55 m y^0.64 with Kutter's formula (Garg eqs 4.19, 4.20)
@@ -722,7 +675,6 @@ with tabs[5]:
 - Rings where the water is tapped: Cauchy-Poisson deep-water waves, drawn higher than real
 - Water in the Design section: wave equation across the canal, speed sqrt(gA/T)
 - Float: weight, buoyancy, drag and added mass; mean velocity taken as 0.85 of the surface velocity
-- Economics of lining: Garg eqs 5.1 to 5.4
 
 **Indian Standards used** (limits and clause numbers are in `iscodes.py`)
 - IS 7112:2002, unlined canals: freeboard, side slopes, Lacey equations of Annex A,
@@ -730,12 +682,11 @@ with tabs[5]:
 - IS 10430:2000, lined canals: freeboard, limiting velocity, critical velocity ratio, Manning's n, side slopes, bank width,
   coping
 - IS 4839:1992, maintenance: when silt has to be cleared
-- IS 9447:1980: usual range of seepage from unlined canals. A 2023 edition has replaced it and was not checked
 - IS 4701:1982: side slopes of unlined canals by soil
 - IS 3873:1993, IS 3872:2002, IS 4515:2002: thickness of concrete, tile and stone lining
 - IS 456:2000: concrete grade and cover for the rectangular section
 
-**Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 5.1 (B/C ratio), 5.2 (unlined and lined
+**Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 5.2 (unlined and lined
 section). See `tests/test_hydraulics.py`.
 
 **Limits of this model**: 1D uniform flow, uniform silt layer, no CFD. Unsteady flow appears only in the 3D
