@@ -230,7 +230,7 @@ def live_tab(des, freeboard, lined, d_mm):
         c1, c2 = st.columns(2)
         silt = c1.slider("Silt deposit thickness (cm)", 0, int(des.D * 70), 0) / 100
         if lined:
-            r = h.silt_effect(des, silt, c2.slider("Increase in roughness n (%)", 0, 60, 0), freeboard)
+            r = h.silt_effect(des, silt, 0, freeboard)       # IS 10430 gives no n for weeds
         else:
             n_design = round(des.n, 4)
             n = c2.number_input("Roughness n, with grass and weeds", 0.01, 0.15, n_design, 0.001, format="%.4f")

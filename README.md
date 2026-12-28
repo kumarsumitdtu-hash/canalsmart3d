@@ -23,7 +23,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    Input se design ka code: `designer.py`.
 2. **3D design**: aapki design ki hui canal 3D me: wahi type, size, discharge, lining material (concrete, brick, stone) aur cutting ya filling. Canal ke saath hi controls. Chhode gaye paani aur roughness ke controls se paani ka level,
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
-   - **Roughness n, with grass and weeds** (unlined): box ke upar IS 7112 ki range dikhti hai (normal values, 0.018 se 0.080), user apna n bharta hai. Uske baad app batata hai ki IS 7112 Annex D, Table 3 ki normal value ke hisab se sabse paas kaunsi haalat hai (saaf se ghane weeds tak). Lined aur RCC ke liye yeh table nahi hai, wahan % ka slider hai.
+   - **Roughness n, with grass and weeds** (unlined): box ke upar IS 7112 ki range dikhti hai (normal values, 0.018 se 0.080), user apna n bharta hai. Uske baad app batata hai ki IS 7112 Annex D, Table 3 ki normal value ke hisab se sabse paas kaunsi haalat hai (saaf se ghane weeds tak). Lined aur RCC me yeh box nahi hai, kyunki IS 10430 weeds ka alag n nahi deta.
    - **Drop a float**: 10 m ka float test. Float girta hai, dubki leta hai, phir paani ke saath behta hai. Mean velocity = 0.85 x surface velocity.
    - **Velocity** tick karo to cut section pe velocity ka rang dikhta hai. **Underwater** view me silt ke daane dikhte hain.
    - Kisi bhi hisse pe tap karo to paani ki gehrai, silt ki motai ya level dikhega.

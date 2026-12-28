@@ -23,17 +23,17 @@ function rolling(el, write) {
 
 export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   const maxSilt = Math.floor(C.D * 70);              // cm, 70 % of design depth
-  const s = { silt: C.silt0 || 0, nInc: 0, n: null, q: 100 };
+  const s = { silt: C.silt0 || 0, n: null, q: 100 };
   // keep the water released when a new design is loaded
   try { const old = JSON.parse(sessionStorage.getItem(KEY)); if (old && old.q !== undefined) s.q = old.q; } catch { /* storage blocked */ }
   let st = null, dirty = true;
 
   $('silt').max = maxSilt;
   const bind = (id) => $(id).addEventListener('input', (e) => { s[id] = +e.target.value; dirty = true; });
-  bind('silt'); bind('nInc'); bind('q');
-  // Unlined canals: the user's own n, and IS 7112 says what it means. Lined canals keep a plain percentage.
+  bind('silt'); bind('q');
+  // Unlined canals: the user's own n, and IS 7112 says what it means. IS 10430 gives no n for weeds in a lined canal, so there is no field.
   const nDesign = +C.n.toFixed(4);
-  $('n-row').hidden = !C.weeds; $('nInc-row').hidden = !!C.weeds;
+  $('n-row').hidden = !C.weeds;
   if (C.weeds) $('n-range').textContent = C.weeds.hint;
   $('n').addEventListener('change', (e) => {          // when the value is finished, not at every key
     const n = Math.min(0.15, Math.max(0.01, +e.target.value));
@@ -59,7 +59,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     vol: rolling($('r-vol'), (v) => `${Math.round(v).toLocaleString('en-IN')} m³/km`), cost: rolling($('r-vol2'), (v) => `₹${(v / 1e5).toFixed(2)} lakh per km`),
   };
 
-  $('reset').addEventListener('click', () => { Object.assign(s, { silt: 0, nInc: 0, n: null, q: 100 }); dirty = true; });
+  $('reset').addEventListener('click', () => { Object.assign(s, { silt: 0, n: null, q: 100 }); dirty = true; });
   $('float').addEventListener('click', dropFloat);
   $('field').addEventListener('change', (e) => setField(e.target.checked));
   $('cut').addEventListener('change', (e) => setCutaway(e.target.checked));
@@ -85,11 +85,11 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   }
 
   function refresh() {
-    st = { ...model.state(s.silt / 100, s.nInc, C.Q * s.q / 100, s.n), share: s.q / 100 };
+    st = { ...model.state(s.silt / 100, 0, C.Q * s.q / 100, s.n), share: s.q / 100 };
     dirty = false;
-    for (const k of ['silt', 'nInc', 'q']) if (+$(k).value !== s[k]) $(k).value = s[k];
+    for (const k of ['silt', 'q']) if (+$(k).value !== s[k]) $(k).value = s[k];
     $('silt-v').textContent = `${s.silt.toFixed(0)} cm`;
-    $('nInc-v').textContent = $('n-v').textContent = `n = ${st.n.toFixed(4)}`;
+    $('n-v').textContent = `n = ${st.n.toFixed(4)}`;
     if (document.activeElement !== $('n')) $('n').value = s.n || nDesign;
     $('n-is').textContent = s.n ? weedsFor(s.n, C.weeds) : '';
     $('q-v').textContent = `${st.Q.toFixed(st.Q < 10 ? 2 : 1)} cumecs`;
@@ -104,7 +104,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     show.vol(vol); show.cost(vol * SILT_PRICE);
 
     let level = 'ok', text = 'The canal carries this flow inside its design section.';
-    if (st.overtopping) { level = 'bad'; text = `Water is over the bank. ${s.silt ? 'Remove silt' : s.n > C.n || s.nInc ? 'Clear the weeds' : 'Raise the bank'} or release less water.`; }
+    if (st.overtopping) { level = 'bad'; text = `Water is over the bank. ${s.silt ? 'Remove silt' : s.n > C.n ? 'Clear the weeds' : 'Raise the bank'} or release less water.`; }
     else if (st.freeboardLeft < 0.5 * C.freeboard) { level = 'warn'; text = 'Less than half the design freeboard is left.'; }
     else if (st.v0ratio !== null && st.v0ratio < 0.9) { level = 'warn'; text = 'Slower than Kennedy’s critical velocity, so more silt will settle.'; }
     else if (st.v0ratio !== null && st.v0ratio > 1.1) { level = 'warn'; text = 'Faster than Kennedy’s critical velocity, so the bed tends to scour.'; }
