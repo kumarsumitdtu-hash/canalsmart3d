@@ -132,3 +132,17 @@ def test_deep_canal_shows_the_limit_for_its_depth():
 def test_roughness_is_checked_once_with_or_without_a_thickness(n, want, thickness):
     checks = c.check_lined(h.lined_design(50, 1 / 5000, n, "trapezoidal", 1.5), 0.75, CONCRETE, "Sandy loam", thickness=thickness)
     assert [k.status for k in checks if k.item == "Manning's n"] == [want]
+
+@pytest.mark.parametrize("d, name, want", [
+    (0.03, "Finer than silt", c.CHECK), (0.05, "Very fine silt", c.PASS), (0.08, "Very fine silt", c.PASS),
+    (0.16, "Medium silt", c.PASS), (0.32, "Standard silt", c.PASS), (0.5, "Medium sand", c.PASS),
+    (2.42, "Coarse bajri and sand", c.PASS), (3.5, "Coarse bajri and sand", c.CHECK), (7.0, "Medium gravel", c.CHECK), (60, "Small boulders", c.FAIL)])
+def test_silt_size_is_named_and_judged(d, name, want):
+    k = c.check_silt(d)
+    assert (k.value.split(",")[0], k.status) == (name, want)
+
+
+def test_only_a_lacey_design_is_judged_by_silt_size():
+    d = h.lacey(25, h.silt_factor(0.16), 1.0)
+    assert "Silt type" in [k.item for k in c.check_unlined(d, 0.75, d_mm=0.16)]
+    assert "Silt type" not in [k.item for k in c.check_unlined(d, 0.75)]

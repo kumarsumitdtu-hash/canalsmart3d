@@ -266,7 +266,8 @@ def lacey(Q, f, z=0.5):
         f"Section from P = B + 2D sqrt(1+z^2) and A = (B + zD) D: D = {D:.2f} m, B = {B:.2f} m",
         f"Bed slope: S = f^(5/3) / (3340 Q^(1/6)) = 1 in {1/S:.0f}",
     ]
-    return Design("Lacey", sec, Q, D, S, n_man, V, steps, {"f": f, "R_lacey": R})
+    return Design("Lacey", sec, Q, D, S, n_man, V, steps,
+                  {"f": f, "R_lacey": R, "m": V / kennedy_v0(D, 1.0)})      # in regime for its own silt, so V0 = V at design depth
 
 
 def _calibrate_n(sec: Section, D, Q, S):

@@ -13,18 +13,17 @@ import iscodes
 
 UNLINED, LINED, RCC = "Unlined (earth)", "Lined", "Rectangular (RCC)"
 SURFACES = [UNLINED, LINED, RCC]
-BY_SOIL, BY_SLOPE, BY_RATIO = "Soil type (Lacey)", "Bed slope (Kennedy)", "B/D ratio (Kennedy)"
+BY_SOIL, BY_SLOPE, BY_RATIO = "Silt size (Lacey)", "Bed slope (Kennedy)", "B/D ratio (Kennedy)"
 METHODS = [BY_SOIL, BY_SLOPE, BY_RATIO]
 TRAPEZOIDAL, TRIANGULAR = "Trapezoidal", "Triangular"
 SHAPES = [TRAPEZOIDAL, TRIANGULAR]
 
 SOILS = dict(h.SOIL_TABLE)
-OWN_F = "Enter silt factor f"
 CVR = {f"{name} (m = {m})": m for name, m in h.CVR_TABLE}
 CVR_LABEL = {m: label for label, m in CVR.items()}
 
 # What the user has to give, by kind of canal: key -> name shown on the page.
-NAMES = {"Q": "Design discharge Q", "soil": "Bed soil", "f_own": "Silt factor f", "cvr": "Silt type", "inv": "Bed slope",
+NAMES = {"Q": "Design discharge Q", "d_mm": "Silt size", "cvr": "Silt type", "inv": "Bed slope",
          "ratio": "B/D ratio", "lining": "Lining material", "bank_soil": "Soil behind the lining", "B_rect": "Width B",
          "z": "Side slope", "n": "Roughness n", "freeboard": "Freeboard",
          "thickness": "Lining thickness"}
@@ -44,13 +43,13 @@ def usual_n(surface: str, lining: str | None = None, Q: float | None = None) -> 
 # Silt carried by the water, when the design does not fix it. It only matters after the design, in the Live canal.
 STANDARD_SILT = SOILS["Standard silt"]
 
-SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, soil="Standard silt", z=0.5, freeboard=None,
+SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, d_mm=STANDARD_SILT, z=0.5, freeboard=None,
               position=iscodes.CUTTING, bank_soil=iscodes.ALLUVIAL)
 
 
 # A canal of each kind, only to list which checks that kind gets before the user has designed one.
 _EXAMPLE = {
-    UNLINED: dict(surface=UNLINED, Q=20.0, soil="Standard silt", inv=4000, ratio=6.0, cvr=CVR_LABEL[1.0], n=0.020,
+    UNLINED: dict(surface=UNLINED, Q=20.0, d_mm=STANDARD_SILT, inv=4000, ratio=6.0, cvr=CVR_LABEL[1.0], n=0.020,
                   z=1.5, bank_soil="Sandy loam"),
     LINED: dict(surface=LINED, Q=20.0, inv=5000, ratio=2.0, lining=next(iter(iscodes.LININGS)), thickness=60.0, n=0.0165,
                 z=1.5, bank_soil="Sandy loam"),
@@ -75,7 +74,7 @@ def codes_used(clauses) -> str:
 def needed(i: dict) -> list[str]:
     surface = i["surface"]
     if surface == UNLINED:
-        by = {BY_SOIL: ["soil"] + (["f_own"] if i.get("soil") == OWN_F else []),
+        by = {BY_SOIL: ["d_mm"],
               BY_SLOPE: ["inv", "cvr", "n"], BY_RATIO: ["ratio", "cvr", "n"]}
         return ["Q", *by[i["method"]], "z"]
     if surface == LINED:
@@ -106,7 +105,8 @@ class Case:
             return iscodes.check_lined(self.des, self.freeboard, self.lining, self.bank_soil, self.position,
                                        self.thickness)
         return iscodes.check_unlined(self.des, self.freeboard, self.position, self.n_kutter,
-                                     self.bank_soil or iscodes.ALLUVIAL)
+                                     self.bank_soil or iscodes.ALLUVIAL,
+                                     self.d_mm if self.des.method == "Lacey" else None)
 
 
 def solve(i: dict) -> Case:
@@ -120,12 +120,8 @@ def solve(i: dict) -> Case:
     if surface == UNLINED:
         z = i["z"]
         if i["method"] == BY_SOIL:
-            if i["soil"] == OWN_F:
-                f = i["f_own"]
-                d_mm = (f / 1.76) ** 2
-            else:
-                d_mm = SOILS[i["soil"]]
-                f = h.silt_factor(d_mm)
+            d_mm = i["d_mm"]
+            f = h.silt_factor(d_mm)
             try:
                 des = h.lacey(Q, f, z)
             except ValueError:

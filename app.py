@@ -45,7 +45,7 @@ EXAMPLES = {
         inputs=dict(surface=dz.UNLINED, method=dz.BY_RATIO, Q=40.0, cvr=dz.CVR_LABEL[1.0], n=0.023, z=0.5, ratio=2.5),
         book={"Depth D (m)": 3.34, "Bed width B (m)": 8.35, "Bed slope, 1 in": 3700}, note=""),
     "Ex 4.9": dict(
-        inputs=dict(surface=dz.UNLINED, method=dz.BY_SOIL, Q=50.0, soil=dz.OWN_F, f_own=1.1, z=0.5),
+        inputs=dict(surface=dz.UNLINED, method=dz.BY_SOIL, Q=50.0, d_mm=(1.1 / 1.76) ** 2, z=0.5),
         book={"Velocity V (m/s)": 0.869, "Depth D (m)": 1.65, "Bed slope, 1 in": 5420},
         note="The book prints (19.3 - 15.6)/2 as 1.65 m. It is 1.85 m. The rest of the gap is its area, "
              "printed as 56.3 m² where 50/0.869 is 57.5 m²."),
@@ -132,18 +132,17 @@ def input_form():
             v["Q"] = number("Design discharge Q (cumecs)", "Q", 0.5, 500.0, 0.5, placeholder="e.g. 50")
         with b:
             if v.get("method") == dz.BY_SOIL:
-                v["soil"] = choose("Bed soil", list(dz.SOILS) + [dz.OWN_F], "soil", help="Garg Table 4.6")
+                v["d_mm"] = number("Silt size (mm)", "d_mm", 0.01, 200.0, 0.01, format="%g", placeholder="Enter value",
+                                   help="Average particle size of the bed. If you know the silt factor f instead, "
+                                        "the size is (f / 1.76)².")
             elif v.get("method") == dz.BY_RATIO:
                 v["ratio"] = number("B/D ratio", "ratio", 0.5, 15.0, 0.5, placeholder="e.g. 2.5",
                                     help="Bed width divided by water depth")
             else:
                 v["inv"] = number("Bed slope: 1 in", "inv", 500, 20000, 100, placeholder="e.g. 4000",
                                   help="4000 means the bed falls 1 m in 4000 m")
-        if v.get("soil") == dz.OWN_F:
-            v["f_own"] = number("Silt factor f", "f_own", 0.3, 3.0, 0.05, placeholder="e.g. 1.1")
-        elif v.get("soil"):
-            d = dz.SOILS[v["soil"]]
-            st.caption(f"Mean particle size {d:.2f} mm, so silt factor f = 1.76 √d = {h.silt_factor(d):.2f}")
+        if v.get("d_mm"):
+            st.caption(f"Silt factor f = 1.76 √d = {h.silt_factor(v['d_mm']):.2f}")
         if v.get("method") in (dz.BY_SLOPE, dz.BY_RATIO):
             v["cvr"] = choose("Silt type", list(dz.CVR), "cvr", help="Sets the critical velocity ratio m, Garg Table 4.2")
         if surface == dz.LINED:
@@ -231,7 +230,7 @@ def live_tab(des, freeboard, lined, d_mm):
         n_inc = c2.slider("Increase in roughness n (%)", 0, 60, 0)
         r = h.silt_effect(des, silt, n_inc, freeboard)
         slow = not lined and math.isfinite(r.wl_same_q) and \
-            r.velocity / h.kennedy_v0(r.wl_same_q - silt, des.extra.get("m", 1.0)) < 0.9
+            r.velocity / h.kennedy_v0(r.wl_same_q - silt, des.extra["m"]) < 0.9
         st.plotly_chart(viz.section_2d(des, silt, r.wl_same_q, freeboard, "Cross-section with silt"), width="stretch")
         st.plotly_chart(viz3d.canal_3d(des, silt, r.wl_same_q, freeboard, lined=lined,
                                        show_axes=True, ve=1.5, slow=slow), width="stretch")
@@ -316,9 +315,9 @@ def report():
         st.subheader("Hydraulic check, not from an IS code")
         Fr = des.V / math.sqrt(9.81 * A / T)
         rows = [("Froude number, below 1 for calm flow", f"{Fr:.2f}", STATUS_ICON["PASS" if Fr < 1 else "FAIL"])]
-        if not lined:
-            ratio = des.V / h.kennedy_v0(des.D, des.extra.get("m", 1.0))
-            rows.append(("Kennedy V/V0, 0.9 to 1.1 for no silting or scour (Garg)", f"{ratio:.2f}",
+        if des.method != "Lacey" and not lined:      # Kennedy's velocity is no test of a Lacey design
+            ratio = des.V / h.kennedy_v0(des.D, des.extra["m"])
+            rows.append(("Velocity / Kennedy's critical velocity, 1 for no silting or scour (this app allows 0.9 to 1.1)", f"{ratio:.2f}",
                          STATUS_ICON["PASS" if 0.9 <= ratio <= 1.1 else "CHECK"]))
         st.table(pd.DataFrame(rows, columns=["Check", "This design", "Status"]).set_index("Check"))
     st.download_button("Download design (CSV)",

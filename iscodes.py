@@ -192,9 +192,42 @@ def _freeboard(Q, freeboard, lined):
                  PASS if freeboard >= need - 1e-9 else FAIL, f"Measured from full supply level to {top}.")
 
 
+# Garg Table 4.6 (p. 120), alluvial materials for f = 1.76 sqrt(d): average size in mm, with the coarser rows
+GRAIN_SIZES = h.SOIL_TABLE + [("Coarse bajri and sand", 2.42), ("Medium gravel", 7.28), ("Heavy gravel", 26.10),
+                              ("Small boulders", 50.10), ("Medium boulders", 72.50), ("Large boulders", 188.80)]
+FINEST, COARSEST = 0.05, 2.42       # mm: from very fine silt to coarse bajri and sand
+
+
+def grain_name(d_mm: float) -> str:
+    """The material of Garg Table 4.6 whose size is nearest, by ratio."""
+    if d_mm < FINEST:
+        return "Finer than silt"
+    return min(GRAIN_SIZES, key=lambda g: abs(math.log(d_mm / g[1])))[0]
+
+
+def check_silt(d_mm: float) -> Check:
+    """Which material the user's silt size is, and whether Lacey's equations suit it.
+    Neither Garg nor IS 7112 gives a pass limit on size. The basis is Garg art. 4.7.4.2: Lacey's regime needs loose
+    alluvium that the flow can scour as easily as it deposits it."""
+    name = grain_name(d_mm)
+    if d_mm < FINEST:
+        status, note = CHECK, ("Finer than the smallest size in the table. Such soil may be clay, which holds together, and "
+                               "Lacey's equations are for loose alluvium.")
+    elif "boulders" in name:
+        status, note = FAIL, "The flow of a canal cannot scour and deposit boulders, so Lacey's equations do not suit this bed."
+    elif d_mm > COARSEST:
+        status, note = CHECK, "Coarser than bajri, so it is hard for a canal to move. Confirm that Lacey's equations suit this bed."
+    else:
+        status, note = PASS, ("Nearest size in Garg Table 4.6. The limit is this app's reading of Garg art. 4.7.4.2 (loose "
+                              "alluvium). No IS code gives a pass limit on silt size.")
+    return Check("Silt type", f"{name}, {d_mm:.3g} mm", "silt, sand or bajri, 0.05 to 2.42 mm",
+                 "Garg Table 4.6, art. 4.7.4.2", status, note)
+
+
 def check_unlined(des: h.Design, freeboard: float, position: str = CUTTING, n_kutter: float | None = None,
-                  soil: str = ALLUVIAL):
-    out = [_freeboard(des.Q, freeboard, False), check_slope(des.section.params["z"], soil, position, False)]
+                  soil: str = ALLUVIAL, d_mm: float | None = None):
+    out = [check_silt(d_mm)] if d_mm is not None else []
+    out += [_freeboard(des.Q, freeboard, False), check_slope(des.section.params["z"], soil, position, False)]
     if des.method == "Lacey":
         A, P, R, _ = des.section.props(des.D)
         f = des.extra["f"]

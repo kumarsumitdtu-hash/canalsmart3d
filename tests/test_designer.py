@@ -19,7 +19,7 @@ def test_garg_4_6_4_7_4_9():
     assert d.D == pytest.approx(2.70, rel=0.03)
     d = dz.solve(dict(UNLINED, method=dz.BY_RATIO, Q=40.0, ratio=2.5, cvr=dz.CVR_LABEL[1.0])).des
     assert (d.D, d.B) == (pytest.approx(3.34, rel=0.01), pytest.approx(8.35, rel=0.01))
-    d = dz.solve(dict(UNLINED, method=dz.BY_SOIL, soil=dz.OWN_F, f_own=1.1)).des
+    d = dz.solve(dict(UNLINED, method=dz.BY_SOIL, d_mm=(1.1 / 1.76) ** 2)).des
     assert d.V == pytest.approx(0.869, rel=0.01)
 
 
@@ -36,14 +36,14 @@ def test_section_carries_the_discharge_asked_for(i):
 def test_empty_values_are_named_not_guessed():
     assert dz.missing(dict(LINED, shape=dz.TRAPEZOIDAL, Q=None, lining=None)) == ["Design discharge Q", "Lining material",
                                                                                  "B/D ratio"]
-    with pytest.raises(ValueError, match="Design discharge Q, Bed soil"):
+    with pytest.raises(ValueError, match="Design discharge Q, Silt size"):
         dz.solve(dict(surface=dz.UNLINED, method=dz.BY_SOIL, z=0.5))
 
 
 @pytest.mark.parametrize("i, say", [
     (dict(surface=dz.RCC, Q=500.0, inv=20000, B_rect=0.5, n=0.015), "too narrow"),
     (dict(UNLINED, method=dz.BY_RATIO, Q=500.0, ratio=0.5, cvr=dz.CVR_LABEL[1.0]), "beyond what this app draws"),
-    (dict(surface=dz.UNLINED, method=dz.BY_SOIL, Q=0.5, soil="Very fine silt", z=3.0), "steeper side slope")])
+    (dict(surface=dz.UNLINED, method=dz.BY_SOIL, Q=0.5, d_mm=0.065, z=3.0), "steeper side slope")])
 def test_impossible_inputs_are_explained(i, say):
     with pytest.raises(ValueError, match=say):
         dz.solve(i)

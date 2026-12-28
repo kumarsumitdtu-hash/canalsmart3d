@@ -6,7 +6,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
 ## Kya kya hai (7 tabs)
 
 1. **Design**: user apni values bharta hai, phir **Design this canal** dabata hai. Form sirf wahi poochta hai jo us canal ke liye chahiye:
-   - Unlined: Q, aur mitti (Lacey), ya bed slope aur silt type (Kennedy), ya B/D ratio aur silt type (Kennedy).
+   - Unlined: Q, aur silt size mm me (Lacey), ya bed slope aur silt type (Kennedy), ya B/D ratio aur silt type (Kennedy).
    - Lined: Q, bed slope, lining material, lining ke peeche ki mitti. Trapezoidal ya triangular.
    - Rectangular (RCC): Q, bed slope, width B.
    - Cutting ya filling (unlined aur lined me).
@@ -15,7 +15,8 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - n, B/D ratio aur freeboard me aam values pehle se bhari hain, badal sakte ho.
    - IS code check chuni hui canal ka hi dikhta hai, inputs ke saamne. Unlined: IS 7112, IS 4701. Lined: IS 10430 aur lining ka code.
    - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.
-   - Silt size design me nahi poochte, kyunki usse section nahi badalta. Woh Live canal me hai (Lacey me bed soil se aata hai).
+   - Silt size design me nahi poochte, kyunki usse section nahi badalta. Woh Live canal me hai (Lacey me user ki silt size se aata hai).
+   - **Silt type** (Lacey): check batata hai ki size kis material ka hai (Garg Table 4.6). Silt, sand ya bajri PASS, gravel ya 0.05 mm se baareek CHECK, boulders FAIL. Yeh hadd kisi IS code me nahi hai: Garg art. 4.7.4.2 ki shart (loose alluvium) se app ne li hai.
    Result: dimension wala section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
    Input se design ka code: `designer.py`.
