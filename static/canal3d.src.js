@@ -3,12 +3,13 @@
 // readouts are recomputed here with hydro.js, so nothing reloads while you drag.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeModel } from './hydro.js';
 import { initPanel } from './panel.js';
 import * as P from './physics.js';
 import { animate } from 'framer-motion/dom';
 import { initHandles } from './handles.js';
+import { SUN, HAZE, EXTINCTION, SKY_GLSL, makeSky, makeTrees, makeTufts } from './nature.js';
+import { makeMirror, makeFilm } from './film.js';
 
 const C = window.CANAL;
 const VE = C.ve;
@@ -151,20 +152,20 @@ function waterNormals() {
 }
 
 // ------------------------------------------------------------- geometry ----
-const L0 = C.length, L = C.length * 5, AMP = C.amp, K = 2 * Math.PI / L0;
+const L0 = C.length, L = C.length * 5, FAR = Math.max(L, 1600), AMP = C.amp, K = 2 * Math.PI / L0;
 function centre(s) {
   const yc = AMP * Math.sin(K * s - 0.6), dy = AMP * K * Math.cos(K * s - 0.6), n = Math.hypot(1, dy);
   return [s, yc, -dy / n, 1 / n];
 }
 function world(s, lat, z) { const [x0, y0, nx, ny] = centre(s); return [x0 + lat * nx, z * VE, y0 + lat * ny]; }
 
-// strip along the reach from a lateral polyline (lat[], z[]); uv in metres / tile
+// strip along the reach, into the haze, from a lateral polyline (lat[], z[]); uv in metres / tile
 function strip(lat, z, tileU, tileV, ns = 120) {
   const m = lat.length, pos = [], uv = [], idx = [];
   const arc = [0];
   for (let j = 1; j < m; j++) arc.push(arc[j - 1] + Math.hypot(lat[j] - lat[j - 1], (z[j] - z[j - 1]) * VE));
   for (let i = 0; i <= ns; i++) {
-    const s = L * i / ns;
+    const s = FAR * i / ns;
     for (let j = 0; j < m; j++) { pos.push(...world(s, lat[j], z[j])); uv.push(s / tileU, arc[j] / tileV); }
   }
   for (let i = 0; i < ns; i++) for (let j = 0; j < m - 1; j++) {
@@ -193,72 +194,36 @@ function face(lat, ztop, zbot, tile) {
 // ---------------------------------------------------------------- scene ----
 const host = document.getElementById('stage');
 const W = host.clientWidth || 800, Hh = host.clientHeight || 480;
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(W, Hh);
-renderer.setClearColor(0xc9d5dd);
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;                 // nothing that casts a shadow moves, except as asked below
 host.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
+const film = makeFilm(renderer), mirror = makeMirror();
 
-// sky and sun
-const sky = new Sky(); sky.scale.setScalar(10000);
-const su = sky.material.uniforms;
-su.turbidity.value = 6; su.rayleigh.value = 1.6; su.mieCoefficient.value = 0.006; su.mieDirectionalG.value = 0.8;
-scene.add(sky);
-const sun = new THREE.Vector3();
+// A photographed sky lights the land; the sun is a lamp in the place where the photograph has it.
+scene.fog = new THREE.FogExp2(HAZE.clone(), EXTINCTION);
+const nature = makeSky(), sky = nature.sky; scene.add(sky);
 const pmrem = new THREE.PMREMGenerator(renderer);
-const envScene = new THREE.Scene(); envScene.add(sky.clone());
-scene.fog = new THREE.Fog(0xc9d5dd, L0 * 1.2, L0 * 4.5);
-const airFog = { color: new THREE.Color(0xc9d5dd), near: scene.fog.near, far: scene.fog.far };
+let envMap = null;
+function lightFromSky() {
+  const next = pmrem.fromScene(nature.around, 0, 1, 6000); scene.environment = next.texture;
+  envMap?.dispose(); envMap = next;
+}
 const centreX = L0 * 0.4;
-const light = new THREE.DirectionalLight(0xfff1dc, 2.6);
+const light = new THREE.DirectionalLight(0xfff0dc, 6.6);
 light.target.position.set(centreX, 0, 0);
 light.castShadow = true; light.shadow.mapSize.set(2048, 2048);
-const sb = Math.max(L0, C.far * 2) * 0.9;
-Object.assign(light.shadow.camera, { left: -sb, right: sb, top: sb, bottom: -sb, near: 1, far: 600 });
-light.shadow.bias = -0.0004;
-const hemi = new THREE.HemisphereLight(0xdbe9f4, 0x5a4a32, 0.5);
-scene.add(light, light.target, hemi);
-
-// Sun position, light and haze for an hour of the day (6 to 18.5).
-// The sun rises behind the opening view and sets in front of it, so only evening haze glows.
-const LOW = { sun: new THREE.Color(0xff9d55), dawn: new THREE.Color(0xc4c0bd), dusk: new THREE.Color(0xd8b594) };
-const HIGH = { sun: new THREE.Color(0xfff1dc), fog: new THREE.Color(0xc9d5dd) };
-// Haze above the horizon, so distant fields fade into the sky instead of ending in an edge.
-const haze = new THREE.Mesh(new THREE.CylinderGeometry(3800, 3800, 900, 64, 1, true), new THREE.ShaderMaterial({
-  uniforms: { color: { value: scene.fog.color } }, transparent: true, depthWrite: false, side: THREE.BackSide,
-  vertexShader: 'varying float h; void main() { h = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform vec3 color; varying float h;
-    void main() { gl_FragColor = vec4(color, pow(1.0 - h, 2.0));      // fog is not tone mapped either
-      #include <colorspace_fragment>
-    }`,
-}));
-haze.position.y = 440; haze.renderOrder = -1; scene.add(haze);
-let envMap = null, envAge = 1, envStale = true;
-function setSun(hour) {
-  const t = (hour - 6) / 12.5, up = Math.sin(Math.PI * t), warm = 1 - Math.min(1, up / 0.55);
-  sun.setFromSphericalCoords(1, THREE.MathUtils.degToRad(87 - 55 * up), THREE.MathUtils.degToRad(255 - 190 * t));
-  su.sunPosition.value.copy(sun);                    // uniforms are shared with the reflection sky
-  envScene.children[0].material.uniforms.sunPosition.value.copy(sun);
-  su.rayleigh.value = 1.6 + 1.2 * warm;
-  envScene.children[0].material.uniforms.rayleigh.value = su.rayleigh.value;
-  light.position.set(centreX + sun.x * 120, sun.y * 120, sun.z * 120);
-  light.color.lerpColors(HIGH.sun, LOW.sun, warm); light.intensity = 2.6 - 0.9 * warm;
-  hemi.intensity = 0.5 - 0.15 * warm;
-  airFog.color.lerpColors(HIGH.fog, t < 0.5 ? LOW.dawn : LOW.dusk, warm);
-  envStale = true;
-}
-function updateReflections(dt) {                     // a few times a second at most while the sun moves
-  envAge += dt;
-  if (!envStale || envAge < 0.12) return;
-  const next = pmrem.fromScene(envScene); scene.environment = next.texture;
-  waterMat.envMap = next.texture;                     // its own copy, so its brightness can differ from the land's
-  if (!envMap) waterMat.needsUpdate = true;
-  if (envMap) envMap.dispose();
-  envMap = next; envAge = 0; envStale = false;
-}
+const sb = Math.max(L0, C.road[1] * 2.6) * 0.85;
+Object.assign(light.shadow.camera, { left: -sb, right: sb, top: sb, bottom: -sb, near: 1, far: 900 });
+light.position.copy(SUN).multiplyScalar(400).add(light.target.position);
+light.shadow.bias = -0.0004; light.shadow.normalBias = 0.05;
+scene.add(light, light.target);
+let shadowsFor = 4;                                    // frames for which the shadows are drawn again
+const redrawShadows = () => { shadowsFor = 2; };
+lightFromSky(); nature.ready.then(lightFromSky);
 
 // materials
 const M = { grass: grassMat(), soil: soilMat(), concrete: concreteMat(), road: roadMat(), silt: siltMat(), strata: strataMat() };
@@ -279,22 +244,49 @@ function photo(name, mats, repeat, ns = 1) {
     }
   }).catch(() => { /* drawn textures stay */ });
 }
-// Broad light and dark patches, so a repeated photo does not read as tiles from above.
-function patchy(m) {
+// Land seen at any distance: the photo is laid twice at different sizes and angles so that it does not read
+// as tiles, broad patches vary it, and the canal sides are dark and shiny where the water has wetted them.
+const wet = { value: 0 }, full = { value: 0 };         // heights of the water surface and of the design level
+function ground(m, { sides = false, plots = false } = {}) {
+  m.envMapIntensity = 1; m.customProgramCacheKey = () => `ground${sides}${plots}`;
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'varying vec2 vGround;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz; vGround = wp.xz + wp.y * vec2(5.0, 9.0);');
-    sh.fragmentShader = `varying vec2 vGround;
-      float ph(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+    sh.uniforms.uWet = wet; sh.uniforms.uFull = full;
+    sh.vertexShader = 'varying vec3 vLand;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = `varying vec3 vLand; uniform float uWet, uFull; float damp = 0.0;
+      float ph(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
       float pn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(ph(i), ph(i + vec2(1, 0)), f.x), mix(ph(i + vec2(0, 1)), ph(i + vec2(1, 1)), f.x), f.y); }
-      ` + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-      float broad = 0.6 * pn(vGround * 0.045) + 0.4 * pn(vGround * 0.19);
-      diffuseColor.rgb *= mix(vec3(0.72, 0.80, 0.70), vec3(1.22, 1.14, 1.0), broad);`);
+      ` + sh.fragmentShader.replace('#include <map_fragment>', `
+      vec2 at = vLand.xz + vLand.y * vec2(5.0, 9.0);
+      vec4 one = texture2D(map, vMapUv), two = texture2D(map, mat2(0.80, 0.60, -0.60, 0.80) * vMapUv * 0.43 + 0.37);
+      diffuseColor *= mix(one, two, ${sides ? '0.0' : 'smoothstep(0.35, 0.65, pn(at * 0.35))'});
+      float broad = 0.6 * pn(at * 0.045) + 0.4 * pn(at * 0.19);
+      diffuseColor.rgb *= mix(vec3(0.72, 0.74, 0.74), vec3(1.16, 1.04, 1.0), broad);
+      ${plots ? `{                                                                                 // farmed plots with earth bunds
+        vec2 g = vLand.xz / vec2(62.0, 41.0); g.x += 0.5 * mod(floor(g.y), 2.0); vec2 id = floor(g), e = abs(fract(g) - 0.5) * vec2(62.0, 41.0);
+        float kind = ph(id + 3.7), tone = ph(id * 1.7 + 9.1), grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+        vec3 crop = kind < 0.52 ? vec3(0.52, 0.98, 0.30) : kind < 0.70 ? vec3(1.15, 1.10, 0.22) : kind < 0.86 ? vec3(1.25, 0.92, 0.60) : vec3(1.45, 1.25, 0.72);
+        crop *= (0.8 + 0.4 * tone) * grey * 1.25;
+        float seen = 1.0 - smoothstep(0.4, 1.6, fwidth(vLand.z));
+        crop *= 1.0 + 0.16 * seen * sin(vLand.z * 8.0);                                            // drill rows
+        float inside = 1.0 - smoothstep(-1.6, -0.9, max(e.x - 31.0, e.y - 20.5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, crop, inside * smoothstep(0.0, 6.0, abs(vLand.z) - ${(AMP + C.far - 4).toFixed(1)}));
+      }` : ''}
+      ${sides ? `{                                                                                 // capillary fringe, then the stain of old levels
+        float wander = 0.10 * pn(vLand.xz * 1.3) + 0.04 * pn(vLand.xz * 7.0);
+        damp = 1.0 - smoothstep(uWet + 0.02, uWet + 0.10 + wander, vLand.y);
+        float stain = 1.0 - smoothstep(uFull - 0.05, uFull + 0.16 + 2.0 * wander, vLand.y);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70, 0.69, 0.58), stain * (0.55 + 0.45 * pn(vLand.xz * vec2(0.7, 2.0))));
+        diffuseColor.rgb *= mix(1.0, 0.50, damp);
+      }` : ''}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.28, damp);');
   };
 }
-patchy(M.grass); patchy(M.soil); patchy(M.strata);
+ground(M.grass); ground(M.soil, { sides: true }); ground(M.concrete, { sides: true }); ground(M.strata);
 const add = (g, m, recv = true, cast = true) => { const o = new THREE.Mesh(g, m); o.receiveShadow = recv; o.castShadow = cast; scene.add(o); return o; };
 
+const model = makeModel(C);
+const BANK = C.bank, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // What the canal is lined with: photo, its repeat and bump, tint of the drawn fallback, colour of the cut edge, name when tapped.
 const LINING = {
   concrete: { repeat: 1, ns: 0.9, tint: 0xffffff, edge: 0xdedcd6, name: 'Concrete lining' },
@@ -315,9 +307,9 @@ for (const sg of [-1, 1]) {
 {
   const fm = M.grass.clone();
   fm.map = M.grass.map.clone(); fm.normalMap = M.grass.normalMap.clone();
-  patchy(fm);
+  ground(fm, { plots: true });
   const FW = 4000, FL = 4000;
-  fm.map.repeat.set(FL / 9, FW / 9); fm.normalMap.repeat.set(FL / 9, FW / 9);
+  fm.map.repeat.set(FL / 6, FW / 6); fm.normalMap.repeat.set(FL / 6, FW / 6);
   photo('grass', [M.grass, fm], 1.6, 1.2);
   for (const sg of [-1, 1]) {
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(FL, FW), fm);
@@ -325,87 +317,179 @@ for (const sg of [-1, 1]) {
     pl.position.set(FL / 2, C.ground * VE - 0.04, sg * (AMP + C.far - 6 + FW / 2));
     pl.receiveShadow = true; pl.userData.part = 'ground'; scene.add(pl);
   }
-  // Past the end of the reach, where all is haze: closes the gap between the fields that a straight
-  // canal looks along. It lies at bed level and runs under the fields, so no sky shows between them.
-  const end = new THREE.Mesh(new THREE.PlaneGeometry(FL - L, FW), new THREE.MeshBasicMaterial({ color: 0xc9d5dd }));
-  end.rotation.x = -Math.PI / 2; end.position.set((FL + L) / 2, -0.05, 0); scene.add(end);
+  // Past the end of the reach, deep in the haze, one more field closes the gap.
+  const end = new THREE.Mesh(new THREE.PlaneGeometry(FL - FAR, FW), fm);
+  end.rotation.x = -Math.PI / 2; end.position.set((FL + FAR) / 2, C.ground * VE - 0.05, 0); scene.add(end);
+  const close = new THREE.Mesh(new THREE.PlaneGeometry(FW, 40), new THREE.MeshBasicMaterial({ color: HAZE }));
+  close.rotation.y = -Math.PI / 2; close.position.set(FAR - 1, C.ground * VE - 20.05, 0); scene.add(close);
 }
 photo('soil', [M.soil], 1.3, 1.1); photo('earth', [M.strata], 0.7, 1.2);
 photo('road', [M.road], 1.5, 1.2);
 if (LINING) photo(C.lining, [M.concrete], LINING.repeat, LINING.ns);
 const wind = { value: 0 };
-// grass blades on banks and near fields (instanced)
+// Trees along the canal and on the field bunds, grass and weeds on the banks. The order is fixed, so every visit looks the same.
+const plants = new THREE.Group(); scene.add(plants);
 {
-  const blade = new THREE.PlaneGeometry(0.05, 0.32, 1, 2); blade.translate(0, 0.16, 0);
-  const p = blade.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.3) p.setX(i, 0);
-  const bm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
-  bm.onBeforeCompile = (sh) => {                     // wind: tips lean, roots stay put
-    sh.uniforms.uTime = wind;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec3 root = instanceMatrix[3].xyz; float tip = position.y / 0.32;
-      transformed.x += tip * tip * (0.07 * sin(uTime * 1.7 + root.x * 0.35 + root.z * 0.2) + 0.025 * sin(uTime * 4.3 + root.x * 2.0));`);
-  };
-  const N = 26000, inst = new THREE.InstancedMesh(blade, bm, N);
-  const dummy = new THREE.Object3D(), col = new THREE.Color();
-  let k = 0, seed = 1;
+  let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const oy = C.outer.y, oz = C.outer.z;
-  while (k < N) {
-    const sg = rnd() < 0.5 ? -1 : 1, s = rnd() * L0 * 1.3 + 0.2;
-    const lat = oy[0] + rnd() * (oy[oy.length - 1] - oy[0]);
-    let z = C.ground;
-    for (let j = 0; j < oy.length - 1; j++) if (lat >= oy[j] && lat <= oy[j + 1]) z = oz[j] + (oz[j + 1] - oz[j]) * (lat - oy[j]) / (oy[j + 1] - oy[j]);
-    const [x, y, zz] = world(s, sg * lat, z);
-    dummy.position.set(x, y, zz); dummy.rotation.set((rnd() - 0.5) * 0.5, rnd() * Math.PI, (rnd() - 0.5) * 0.5);
-    const sc = 0.6 + rnd() * 0.9; dummy.scale.set(sc, sc * (0.8 + rnd() * 0.6), sc); dummy.updateMatrix();
-    inst.setMatrixAt(k, dummy.matrix);
-    const dry = rnd() < 0.25;
-    col.setRGB(dry ? 0.42 + rnd() * 0.1 : 0.17 + rnd() * 0.08, dry ? 0.38 + rnd() * 0.08 : 0.30 + rnd() * 0.1, dry ? 0.18 : 0.07 + rnd() * 0.05, THREE.SRGBColorSpace);
-    inst.setColorAt(k, col); k++;
+  const oy = C.outer.y, oz = C.outer.z, toe = oy[oz.findIndex((z, j) => oz.slice(j).every((v) => Math.abs(v - C.ground) < 0.01))] ?? oy[0];
+  const landAt = (lat) => {                            // land level outside the road
+    for (let j = 0; j < oy.length - 1; j++) if (lat >= oy[j] && lat <= oy[j + 1]) return oz[j] + (oz[j + 1] - oz[j]) * (lat - oy[j]) / Math.max(1e-6, oy[j + 1] - oy[j]);
+    return C.ground;
+  };
+  const trees = [], tree = (s, lat, size) => {
+    const [x, y, z] = world(s, lat, landAt(Math.abs(lat))), k = 0.85 + 0.35 * rnd();
+    trees.push({ x, y, z, size, kind: rnd() < 0.45 ? 0 : rnd() < 0.72 ? 1 : 2, tint: [k * (1.2 + 0.2 * rnd()), k * 1.22, k] });
+  };
+  // The near side stays open where the opening view looks across it.
+  for (const sg of [-1, 1]) for (let s = sg > 0 ? 7 : L0 * 1.5; s < 1300; s += 6 + 9 * rnd() + s * 0.012) tree(s, sg * (Math.max(toe, C.road[1] + 2.5) + 1.5 + 5 * rnd()), 7 + 5.5 * rnd());
+  for (let i = 0; i < 320; i++) {
+    const side = rnd() < 0.5 ? -1 : 1, away = C.far + 25 + 900 * Math.pow(rnd(), 1.6), s = side < 0 && away < 260 ? 260 + 900 * rnd() : -120 + 1500 * rnd();
+    tree(s, side * (Math.round(away / 41) * 41 + 3 * rnd()), 6 + 6 * rnd());
   }
-  inst.castShadow = false; inst.receiveShadow = true; scene.add(inst);
+  plants.add(makeTrees(trees, redrawShadows));
+  const tufts = [], tuft = (s, lat, z, size, kind) => {
+    const p = world(s, lat, z), dry = rnd() < 0.14, k = 0.75 + 0.5 * rnd();
+    tufts.push({ x: p[0], y: p[1], z: p[2], size, kind, tall: 0.8 + 0.6 * rnd(), turn: rnd() * Math.PI, tint: dry ? [2.0 * k, 1.75 * k, 0.95 * k] : [1.45 * k, 1.62 * k, 0.74 * k] });
+  };
+  const outside = Math.min(oy[oy.length - 1], toe + 16);
+  for (let i = 0; i < 11000; i++) {
+    const lat = oy[0] + rnd() * (outside - oy[0]), r = rnd();
+    tuft(0.25 + 150 * Math.pow(rnd(), 1.8), (rnd() < 0.5 ? -1 : 1) * lat, landAt(lat), 0.22 + 0.26 * rnd(), r < 0.30 ? 0 : r < 0.55 ? 1 : r < 0.78 ? 2 : r < 0.84 ? 3 : r < 0.9 ? 4 : 5);
+  }
+  for (let i = 0; i < 260; i++) {                      // weeds at the foot of the bank
+    const lat = toe - 1 + 4 * rnd(); tuft(0.6 + 170 * rnd(), (rnd() < 0.5 ? -1 : 1) * lat, landAt(lat), 0.5 + 0.6 * rnd(), rnd() < 0.5 ? 6 : 7);
+  }
+  for (let i = 0; i < 2600; i++) {                     // verges of the service road, and the top of an earth bank
+    const inner = rnd() < 0.55, lat = inner ? C.road[0] - (LINING ? -0.25 : 0.5) * rnd() : C.road[1] - 0.35 * rnd(), z = lat < C.road[0] ? Math.min(BANK, bedAt(lat)) : BANK;
+    tuft(0.2 + 150 * Math.pow(rnd(), 1.8), (rnd() < 0.5 ? -1 : 1) * lat, z, 0.12 + 0.2 * rnd(), [0, 1, 2, 5][rnd() * 4 | 0]);
+  }
+  plants.add(makeTufts(tufts, wind));
 }
 
 // ------------------------------------------------- water and silt (live) ----
-const model = makeModel(C);
-const BANK = C.bank, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wn = waterNormals();
-const CLEAR = new THREE.Color(0x2c4a43), MUDDY = new THREE.Color(0x5e4a2e);
-const FACE_CLEAR = new THREE.Color(0x2f5d58), FACE_MUDDY = new THREE.Color(0x6b5536);
-const waterMat = new THREE.MeshPhysicalMaterial({
-  color: CLEAR.clone(), roughness: 0.06, normalMap: wn, normalScale: new THREE.Vector2(0.25, 0.25),
-  transparent: true, opacity: 0.94, envMapIntensity: 0.4, ior: 1.33, specularIntensity: 1.0, side: THREE.DoubleSide,
-});
 // Ripple slopes are summed in the shader from the same list that heaves the float.
-const ripples = P.makeRipples(14);
+const WIND = 0;                                        // m/s: a still morning between the banks (assumed)
+const ripples = P.makeRipples(26, 0.6, P.slopeVariance(WIND));
 // Rings from a stone: the deep-water solution of Cauchy and Poisson. At distance r and time t the
 // waves there have wavenumber g t^2 / 4r^2, so long waves lead and short ones follow.
 const STONE = 0.16, RINGS = Array.from({ length: 5 }, () => new THREE.Vector3(0, 0, -1));   // chainage, offset, age (s)
-const ringUniform = { value: RINGS };
 let nextRing = 0;
 const dropStone = (s, lat) => { RINGS[nextRing++ % RINGS.length].set(s, lat, 0.01); };
-const rippleUniform = { value: ripples.map(() => new THREE.Vector4()) };
+
+// Water. What reaches the eye is the mirror image times Fresnel's share, plus the light that comes back out of
+// the water: silt sends it back and daylight fades as exp(-Kd x path), along the bent ray down to the real bed.
+const SILT_LOAD = [28, 500];                           // g/m3 drawn when silt stays in the water, and when it is settling out (assumed)
+const optics = P.waterOptics(SILT_LOAD[0]), murk = new THREE.Color(), BEDS = 32, LANES = 16;
+const water3d = {
+  uTime: { value: 0 }, uRipple: { value: ripples.map(() => new THREE.Vector4()) }, uRing: { value: RINGS },
+  uKd: { value: new THREE.Vector3() }, uMurk: { value: murk }, uHalf: { value: model.half(BANK) }, uLevel: { value: 0 }, uBankTop: { value: 0 },
+  uBed: { value: new Float32Array(BEDS) }, uCarry: { value: new Float32Array(LANES) }, uStir: { value: 0 },
+  uMirror: { value: mirror.texture }, uMirrorAt: { value: mirror.matrix }, uMirrorSize: { value: mirror.size }, uWaves: { value: wn },
+  ...nature.uniforms,
+};
+function traceBed(siltLevel) { for (let i = 0; i < BEDS; i++) water3d.uBed.value[i] = Math.max(siltLevel, bedAt(water3d.uHalf.value * i / (BEDS - 1))); }
+// Surface speed in lanes from the middle to the edge, at the speed the gate wave has the water moving.
+function carry() {
+  const half = model.half(Math.min(levelHere(8), BANK));
+  for (let i = 0; i < LANES; i++) water3d.uCarry.value[i] = surfaceSpeed(8, half * i / (LANES - 1));
+  water3d.uStir.value = Math.min(0.5, 2.2 * field.uStar);
+}
+let loadFor = -1;
+function setWater(level) {
+  wet.value = surfaceAt(level) * VE; full.value = C.D * VE; water3d.uLevel.value = surfaceAt(level); water3d.uBankTop.value = Math.max(0, BANK - level) * VE;
+  if (Math.abs(shown.muddy - loadFor) < 0.004) return;
+  loadFor = shown.muddy; Object.assign(optics, P.waterOptics(SILT_LOAD[0] * Math.pow(SILT_LOAD[1] / SILT_LOAD[0], loadFor)));
+  waterMat.color.setRGB(...optics.albedo); waterFaceMat.color.setRGB(...optics.albedo).multiplyScalar(0.9);
+  murk.setRGB(...optics.albedo).multiplyScalar(1.1);
+  water3d.uKd.value.set(...optics.kd);
+}
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x4a4a30, roughness: 0.1, transparent: true, side: THREE.DoubleSide, normalMap: wn });
 waterMat.onBeforeCompile = (sh) => {
-  sh.uniforms.uRipple = rippleUniform; sh.uniforms.uRing = ringUniform;
-  sh.vertexShader = 'varying vec2 vChannel;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vChannel = uv * 6.0;');
-  sh.fragmentShader = `varying vec2 vChannel;\nuniform vec4 uRipple[${ripples.length}];\nuniform vec3 uRing[${RINGS.length}];\n` + sh.fragmentShader.replace('#include <normal_fragment_maps>',
-    THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
+  Object.assign(sh.uniforms, water3d);
+  sh.vertexShader = 'varying vec2 vChannel; varying float vAcross; varying vec3 vAt;\n' + sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+  vChannel = uv * 6.0; vAcross = float(gl_VertexID % ${ACROSS.length}) / ${(ACROSS.length - 1) / 2}.0 - 1.0; vAt = position;`);
+  sh.fragmentShader = `varying vec2 vChannel; varying float vAcross; varying vec3 vAt;
+    uniform float uTime, uHalf, uLevel, uStir, uBankTop, uBed[${BEDS}], uCarry[${LANES}];
+    uniform vec4 uRipple[${ripples.length}]; uniform vec3 uRing[${RINGS.length}], uKd, uMurk;
+    uniform sampler2D uMirror, uWaves; uniform mat4 uMirrorAt; uniform vec2 uMirrorSize;
+    ${SKY_GLSL}
+    float wn2(vec2 p) { return texture2D(uWaves, p).z; }
+    vec2 tilt(vec2 p) { vec3 n = texture2D(uWaves, p).xyz * 2.0 - 1.0; return n.xy / max(n.z, 0.2); }
+    float bedUnder(float lat) {
+      if (abs(lat) > uHalf + 0.1) return mix(${BANK.toFixed(3)}, ${C.ground.toFixed(3)}, smoothstep(${C.outer.y[0].toFixed(2)}, ${(C.outer.y[0] + Math.max(0.5, 1.5 * (BANK - C.ground))).toFixed(2)}, abs(lat)));   // flood water on the land
+      float x = clamp(abs(lat) / uHalf, 0.0, 1.0) * ${(BEDS - 1).toFixed(1)}; int i = min(int(x), ${BEDS - 2}); return mix(uBed[i], uBed[i + 1], x - float(i)); }
+    float speedOver(float f) { float x = clamp(abs(f), 0.0, 1.0) * ${(LANES - 1).toFixed(1)}; int i = min(int(x), ${LANES - 2}); return mix(uCarry[i], uCarry[i + 1], x - float(i)); }
+    float fresnel(float c, float n) {                   // unpolarised light, exact
+      float g = n * n - 1.0 + c * c; if (g < 0.0) return 1.0; g = sqrt(g);
+      float a = (g - c) / (g + c), b = (c * (g + c) - 1.0) / (c * (g - c) + 1.0); return 0.5 * a * a * (1.0 + b * b);
+    }
+    vec2 slope = vec2(0.0); float rough2 = 0.0004;
+    ` + sh.fragmentShader.replace('#include <normal_fragment_maps>', `
+      float away = length(cameraPosition - vAt);
+      float gust = 0.55 + 0.9 * smoothstep(0.35, 0.65, wn2(vChannel * 0.021 - vec2(uTime * 0.012, 0.0)) * 3.0 - 2.05 + 0.0);
       for (int i = 0; i < ${ripples.length}; i++) {
         float ph = dot(uRipple[i].xy, vChannel) + uRipple[i].w;
-        float seen = 1.0 - smoothstep(0.8, 2.6, length(fwidth(uRipple[i].xy * vChannel)));   // drop ripples finer than a pixel
-        mapN.xy -= seen * uRipple[i].z * cos(ph) * normalize(uRipple[i].xy);
+        float seen = 1.0 - smoothstep(0.7, 2.4, length(fwidth(uRipple[i].xy * vChannel)));   // finer than a pixel: it becomes roughness
+        slope += gust * seen * uRipple[i].z * cos(ph) * normalize(uRipple[i].xy);
+        rough2 += (1.0 - seen * seen) * 0.5 * uRipple[i].z * uRipple[i].z * gust * gust;
+      }
+      // Marks of the turbulence below, carried at the speed of their own lane: fast in the middle, slow at the banks.
+      float u = speedOver(vAcross), grain = uTime / 5.0 + wn2(vChannel * 0.05);
+      for (int i = 0; i < 2; i++) {
+        float age = fract(grain + 0.5 * float(i)), w = 1.0 - abs(2.0 * age - 1.0);
+        vec2 p = vChannel - vec2(u * (age - 0.5) * 5.0, 0.0) + 7.3 * float(i) + 3.1 * floor(grain + 0.5 * float(i));
+        float near = 1.0 - smoothstep(18.0, 90.0, away);
+        slope += w * uStir * (0.12 * tilt(mat2(0.8, 0.6, -0.6, 0.8) * p / 7.0) + 0.45 * near * tilt(mat2(0.6, 0.8, -0.8, 0.6) * p / 2.3));
+        rough2 += w * (1.0 - near) * 0.02 * uStir * uStir;
       }
       for (int i = 0; i < ${RINGS.length}; i++) {
         float age = uRing[i].z;
         if (age < 0.0) continue;
-        vec2 away = vChannel - uRing[i].xy; float r = length(away) + 0.02;
+        vec2 off = vChannel - uRing[i].xy; float r = length(off) + 0.02;
         float ka = 9.81 * age * age / (4.0 * r * r) * ${STONE.toFixed(2)}, ph = 9.81 * age * age / (4.0 * r);
         float seen = 1.0 - smoothstep(0.8, 2.6, fwidth(ph));
-        mapN.xy += seen * 1.1 * ka * exp(1.0 - ka) * cos(ph) * exp(-age * 0.45) / (1.0 + 0.5 * r) * away / r;
-      }`));
+        slope -= seen * 1.1 * ka * exp(1.0 - ka) * cos(ph) * exp(-age * 0.45) / (1.0 + 0.5 * r) * off / r;
+      }
+      vec3 wNormal = normalize(vec3(-slope.x, 1.0, -slope.y)), wView = normalize(cameraPosition - vAt);
+      normal = normalize((viewMatrix * vec4(wNormal, 0.0)).xyz);`)
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.1;')
+    .replace('#include <lights_physical_fragment>', 'roughnessFactor = pow(rough2, 0.25);\n#include <lights_physical_fragment>\n  material.specularColor = vec3(0.02);')
+    .replace('#include <opaque_fragment>', `
+      if (cameraPosition.y > vAt.y) {
+        // The slope that faces away from the eye is hidden behind its own ripple.
+        float cosV = max(dot(wNormal, wView), 0.02), F = 0.0; vec3 seen = vec3(0.0);
+        float spread = sqrt(rough2), tot = 0.0; vec2 toEye = normalize(wView.xz + 1e-5);
+        for (int i = -2; i <= 2; i++) {                // facets too small to draw smear the image towards the eye
+          float k = 0.75 * float(i), w = exp(-0.5 * k * k); vec3 n = normalize(wNormal + vec3(toEye.x, 0.0, toEye.y) * k * spread);
+          float c = dot(n, wView); w *= max(c, 0.0); if (w <= 0.0) continue;
+          vec3 R = reflect(-wView, n); R.y = max(abs(R.y), 0.004);
+          
+          float side = (uHalf - sign(R.z) * vChannel.y) / max(abs(R.z), 1e-3);         // the ray meets the bank, or passes over it
+          float reach = side > 0.0 && R.y * side < uBankTop ? side : max(side, 25.0);
+          vec4 q = uMirrorAt * vec4(vAt + R * reach, 1.0); vec2 at = q.xy / q.w * 0.5 + 0.5;
+          float f = fresnel(c, 1.333), edge = q.w > 0.0 ? smoothstep(0.0, 0.03, min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y))) : 0.0;
+          vec3 image = mix(skyLight(R), textureLod(uMirror, at, log2(1.0 + spread * uMirrorSize.y * 0.45)).rgb, edge);
+          seen += w * f * image; F += w * f; tot += w;
+        }
+        if (tot > 0.0) { seen /= tot; F /= tot; }
+        // Bent ray down to the bed (Snell).
+        vec3 T = refract(-wView, wNormal, 1.0 / 1.333); float lat = vChannel.y, deep = max(uLevel - bedUnder(lat), 0.0), run = -T.z / T.y;
+        for (int i = 0; i < 4; i++) deep = 0.5 * deep + 0.5 * max(uLevel - bedUnder(lat + run * deep), 0.0);
+        vec3 through = exp(-uKd * deep * (1.0 + 1.0 / max(-T.y, 0.3))); float clear = (1.0 - F) * dot(through, vec3(0.3, 0.6, 0.1));
+        vec3 body = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * (1.0 - through) * (1.0 - F);
+        diffuseColor.a = max(1.0 - clear, 0.02);
+        outgoingLight = (body + seen + reflectedLight.directSpecular) / diffuseColor.a;
+      } else {                                         // from below: the sky within Snell's window, a mirror outside it
+        vec3 d = -wView, n = -wNormal; float c = dot(wView, n), k = 1.0 - 1.777 * (1.0 - c * c); vec3 up = uMurk * 0.8;
+        if (k > 0.0) { float ct = sqrt(k), f = fresnel(ct, 1.333); up = mix(skyLight(normalize(1.333 * d + (1.333 * c - ct) * n)), up, f); }
+        outgoingLight = up; diffuseColor.a = 1.0;
+      }
+      #include <opaque_fragment>`);
 };
 const waterFaceMat = new THREE.MeshPhysicalMaterial({
-  color: FACE_CLEAR.clone(), transparent: true, opacity: 0.55, roughness: 0.2, side: THREE.DoubleSide, depthWrite: false,
+  color: 0xffffff, transparent: true, opacity: 0.86, roughness: 0.12, side: THREE.DoubleSide, depthWrite: false,
 });
 const water = add(new THREE.BufferGeometry(), waterMat, true, false); water.userData.part = 'water';
 const silt = add(new THREE.BufferGeometry(), M.silt); silt.userData.part = 'silt';
@@ -431,8 +515,8 @@ function cutArea(lo, hi, k) {     // filled part of the section between two leve
 }
 // Water surface as one row of vertices per chainage, so a gate wave can run along it.
 const flow = P.makeCanalFlow({ model, S: C.S, length: L, maxDepth: 3 * BANK });
-const ROWS = 160, ACROSS = [-1, -0.5, 0, 0.5, 1], WAVE_SPEEDUP = 30;
-const rowS = Array.from({ length: ROWS + 1 }, (_, i) => L * Math.pow(i / ROWS, 1.5));      // finer near the cut
+const ROWS = 160, ACROSS = [-1, -0.5, 0, 0.5, 1], WAVE_SPEEDUP = 30, GROW = 2.3;
+const rowS = Array.from({ length: ROWS + 1 }, (_, i) => FAR * Math.pow(i / ROWS, GROW));   // finer near the cut
 const rowZ = new Float64Array(rowS.length).fill(-1);
 {
   const idx = [], m = ACROSS.length, n = rowS.length * m, up = new Float32Array(n * 3);
@@ -460,13 +544,13 @@ function drawSurface(k) {
   position.needsUpdate = uv.needsUpdate = true;
 }
 const levelHere = (s) => {                                          // level as drawn
-  const x = ROWS * Math.pow(Math.max(0, Math.min(1, s / L)), 1 / 1.5), i = Math.min(ROWS - 1, Math.floor(x));
+  const x = ROWS * Math.pow(Math.max(0, Math.min(1, s / FAR)), 1 / GROW), i = Math.min(ROWS - 1, Math.floor(x));
   return rowZ[i] + (rowZ[i + 1] - rowZ[i]) * (x - i);
 };
 
 // Velocity over the section (log law), and its colours on the cut face.
 let field = null, fieldFor = null;
-const fieldMesh = cutMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, fog: false }), 'water');
+const fieldMesh = cutMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }), 'water');
 fieldMesh.visible = false; fieldMesh.position.x = -0.015;
 const RAMP = [0x0e3b47, 0x177e8f, 0x5fb3bd, 0xf2ead2].map((c) => new THREE.Color(c));
 function paintField(st, wl) {
@@ -475,7 +559,7 @@ function paintField(st, wl) {
     const z = st.silt + (top - st.silt) * j / nz, half = model.half(z);
     for (let i = 0; i <= nx; i++) {
       const lat = half * (2 * i / nx - 1), t = 3 * clamp01(field.u(lat, z) / field.max), a = Math.min(2, Math.floor(t));
-      pos.push(...world(0, lat, z)); c.lerpColors(RAMP[a], RAMP[a + 1], t - a); col.push(c.r, c.g, c.b);
+      pos.push(...world(0, lat, z)); film.undo(c.lerpColors(RAMP[a], RAMP[a + 1], t - a)); col.push(c.r, c.g, c.b);
       if (j < nz && i < nx) { const q = j * (nx + 1) + i; idx.push(q, q + 1, q + nx + 1, q + 1, q + nx + 2, q + nx + 1); }
     }
   }
@@ -503,12 +587,13 @@ function drawLevels(s, wl) {
     silt.visible = siltFace.visible = s > 0.002;
     if (silt.visible) {
       const x = model.half(s);
-      swap(silt, strip([-x, x], [s, s], 3, 3)); swap(siltFace, cutArea(0, s, 16));
+      redrawShadows(); swap(silt, strip([-x, x], [s, s], 3, 3)); swap(siltFace, cutArea(0, s, 16));
     }
   }
   if (Math.abs(wl - shown.wl) > 5e-4 || Math.abs(s - shown.silt) > 5e-4) {
     swap(waterFace, cutArea(s, Math.max(s + 0.001, Math.min(wl, BANK)), 24));
   }
+  if (Math.abs(s - shown.silt) > 5e-4) traceBed(s);
   shown.silt = s; shown.wl = wl;
 }
 
@@ -570,7 +655,7 @@ function moveGrains(dt) {
 }
 
 // -------------------------------------------------------------- camera ----
-const camera = new THREE.PerspectiveCamera(40, W / Hh, 0.1, 5000);
+const camera = new THREE.PerspectiveCamera(40, W / Hh, 0.2, 5200);
 const span = 2 * (C.road[1] + 6);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.maxPolarAngle = Math.PI * 0.49; controls.enableDamping = true;
@@ -614,7 +699,6 @@ function goTo(name) {
   } });
 }
 { const [p, t] = VIEWS.overview(); camera.position.copy(p); controls.target.copy(t); controls.update(); }
-setSun(9);                                            // clear morning light
 // Opening: the camera settles over the canal, once per visit.
 let seen = false;
 try { seen = !!sessionStorage.getItem('canalsmart-opened'); sessionStorage.setItem('canalsmart-opened', 1); } catch { /* storage blocked */ }
@@ -725,10 +809,8 @@ const handles = initHandles({
 
 const waveNote = document.getElementById('wave');
 let waveTime = 0;
-const MURK = new THREE.Color(0x4f6a55), SILTY = new THREE.Color(0x7a6440);
 
 function step(dt) {
-  updateReflections(dt);
   if (!reduced) wind.value += dt;
   const st = panel.tick(dt);
   // Silt and roughness settle the water at once; a change at the gate runs down the canal as a wave.
@@ -745,12 +827,12 @@ function step(dt) {
   drawLevels(first ? st.silt : shown.silt + (st.silt - shown.silt) * k, here);
   const muddy = st.v0ratio === null ? 0 : clamp01((1 - st.v0ratio) / 0.25);
   shown.muddy += (muddy - shown.muddy) * k;
-  waterMat.color.lerpColors(CLEAR, MUDDY, shown.muddy); waterFaceMat.color.lerpColors(FACE_CLEAR, FACE_MUDDY, shown.muddy);
+  setWater(here);
 
   const live = reduced ? 0 : dt, mid = field ? surfaceSpeed(8, 0) : 0;
-  wn.offset.x -= live * mid / 6;                     // one texture tile is 6 m
+  water3d.uTime.value += live; if (field) carry();
   P.advanceRipples(ripples, live, Math.max(0.05, here - shown.silt), mid);
-  ripples.forEach((r, i) => rippleUniform.value[i].set(r.kx, r.ky, r.slope, r.phase));
+  ripples.forEach((r, i) => water3d.uRipple.value[i].set(r.kx, r.ky, r.slope, r.phase));
   if (field) { moveDrift(live); moveGrains(live); moveFloat(dt); }
   for (const g of RINGS) if (g.z >= 0) { g.x += live * surfaceSpeed(Math.max(0, g.x), g.y); g.z = g.z > 9 ? -1 : g.z + dt; }
   if (riding) {
@@ -768,12 +850,12 @@ function step(dt) {
     controls.update();
   }
   camera.updateMatrixWorld();
+  if (floatGroup.visible) redrawShadows();
   {   // below the surface, light fades within a few metres
     const c = camera.position, spot = locate(c), under = c.x > 0 && spot.z < levelHere(c.x) && spot.z > bedAt(spot.lat) - 0.01 && Math.abs(spot.lat) < model.half(BANK);
-    if (under) { scene.fog.color.lerpColors(MURK, SILTY, shown.muddy); scene.fog.near = 0.5; scene.fog.far = 17; }
-    else { scene.fog.color.copy(airFog.color); scene.fog.near = airFog.near; scene.fog.far = airFog.far; }
-    sky.visible = haze.visible = !under;
-    renderer.setClearColor(scene.fog.color);
+if (under) { scene.fog.color.copy(murk); scene.fog.density = 0.055 * optics.kd[1]; }     // shown clearer than life, or the canal could not be seen
+    else { scene.fog.color.copy(HAZE); scene.fog.density = EXTINCTION; }
+    sky.visible = !under; submerged = under;
   }
   if (pinAt) {
     const [a, b] = describe(pinAt.part, pinAt.lat, pinAt.z);
@@ -791,16 +873,36 @@ function step(dt) {
   place(tagSilt, at(0, shown.silt / 2), front && st.silt >= 0.04 * C.D);
 }
 
+let submerged = false;
+function draw3d() {
+  if (shadowsFor > 0) { renderer.shadowMap.needsUpdate = true; shadowsFor--; }
+  if (!submerged) {                                    // the canal as the water mirrors it; grass is too small to matter there
+    const hidden = [water, cut, driftMesh, grainMesh, plants.children[1]], was = hidden.map((o) => o.visible);
+    hidden.forEach((o) => { o.visible = false; });
+    mirror.render(renderer, scene, camera, wet.value);
+    hidden.forEach((o, i) => { o.visible = was[i]; });
+  }
+  film.render(scene, camera);
+}
+// Slow graphics get fewer pixels rather than fewer frames.
+let slow = 0, frames = -60;                          // the first second is loading, not drawing
+function pace(dt) {
+  if (++frames <= 0) return;
+  slow += dt; if (frames < 45) return;
+  const mean = slow / frames; slow = 0; frames = 0;
+  if (mean > 0.042 && renderer.getPixelRatio() > 0.75) { renderer.setPixelRatio(Math.max(0.75, renderer.getPixelRatio() * 0.75)); film.resize(); mirror.resize(renderer); }
+}
+
 new ResizeObserver(() => {
   const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
-  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h); film.resize(); mirror.resize(renderer); camera.aspect = w / h; camera.updateProjectionMatrix();
 }).observe(host);
 
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
-  if (!window.CANAL_HOLD && host.clientWidth) { step(dt); renderer.render(scene, camera); }
+  if (!window.CANAL_HOLD && host.clientWidth) { step(dt); draw3d(); pace(dt); }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-window.CANAL_STEP = (dt, draw = true) => { step(dt); if (draw) renderer.render(scene, camera); };   // lets tests advance the clock
+window.CANAL_STEP = (dt, draw = true) => { step(dt); if (draw) draw3d(); };   // lets tests advance the clock

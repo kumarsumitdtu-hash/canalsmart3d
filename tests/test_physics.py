@@ -91,3 +91,27 @@ say({ z: b.z, vs: b.vs, low });""", h.lacey(10, 1.0))
     assert r["z"] == pytest.approx(1.2, abs=0.003)
     assert r["vs"] == pytest.approx(0.7, rel=0.05)
     assert r["low"] < 1.1                         # it plunges before it settles
+
+
+def test_water_optics_match_the_sources_and_darken_with_silt():
+    """Pure water keeps Pope and Fry's order (red fades first); silt cuts visibility and turns the water brown."""
+    clean, light, heavy = node("""
+      const one = (c) => { const o = P.waterOptics(c); return [...o.kd, ...o.albedo]; };
+      console.log(JSON.stringify([one(0), one(28), one(500)]));""", h.lacey(10, 1.0))
+    assert clean[0] == pytest.approx(0.325, abs=0.02) and clean[0] > clean[1]            # 1/m at 650 nm
+    assert clean[3:] == [0, 0, 0]                                                        # nothing in it, nothing sent back
+    assert all(h > l > c for h, l, c in zip(heavy[:3], light[:3], clean[:3]))
+    assert heavy[3] > heavy[4] > heavy[5] > 0                                            # red > green > blue: brown
+    assert max(heavy[3:]) < 1
+
+
+@pytest.mark.parametrize("wind", [0, 2, 8])
+def test_ripples_have_the_slope_variance_of_cox_and_munk(wind):
+    out = node(f"""
+      const want = P.slopeVariance({wind}), r = P.makeRipples(26, 0.6, want); let got = 0;
+      for (let i = 0; i < 200000; i++) {{ const s = Math.random() * 4000, y = Math.random() * 4000; let sx = 0, sy = 0;
+        for (const w of r) {{ const c = w.slope * Math.cos(w.kx * s + w.ky * y + w.phase); sx += c * w.kx / w.k; sy += c * w.ky / w.k; }}
+        got += sx * sx + sy * sy; }}
+      console.log(JSON.stringify([want, got / 200000]));""", h.lacey(10, 1.0))
+    assert out[0] == pytest.approx(0.003 + 0.00512 * wind)
+    assert out[1] == pytest.approx(out[0], rel=0.03)

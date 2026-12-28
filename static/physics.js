@@ -147,12 +147,16 @@ export function grainStep(z, h, ws, uStar, dt) {
 // ---------------------------------------------------------- surface ripples ----
 // Each ripple obeys the gravity-capillary dispersion relation and is carried by the current.
 export const waveSpeedRad = (k, depth) => Math.sqrt((G * k + SURFACE_TENSION / RHO * k ** 3) * Math.tanh(k * depth));
-export function makeRipples(count, windAngle = 0.6) {
-  return Array.from({ length: count }, (_, i) => {
-    const wavelength = 0.14 * Math.pow(2.4 / 0.14, i / (count - 1)), k = 2 * Math.PI / wavelength;
+// Together their slopes have the variance asked for, half the sum of the squared slopes.
+export function makeRipples(count, windAngle = 0.6, variance = 0.0066) {
+  const list = Array.from({ length: count }, (_, i) => {
+    const wavelength = 0.10 * Math.pow(2.8 / 0.10, i / (count - 1)), k = 2 * Math.PI / wavelength;
     const angle = windAngle + ((i * 0.618034) % 1 - 0.5) * 2.4;       // spread about the wind
-    return { k, kx: k * Math.cos(angle), ky: k * Math.sin(angle), slope: 0.035 * Math.pow(Math.cos((angle - windAngle) / 2), 2), phase: i * 2.399, t: 0 };
+    return { k, kx: k * Math.cos(angle), ky: k * Math.sin(angle), slope: Math.pow(Math.cos((angle - windAngle) / 2), 2), phase: i * 2.399, t: 0 };
   });
+  const k = Math.sqrt(variance / list.reduce((t, r) => t + r.slope * r.slope / 2, 0));
+  for (const r of list) r.slope *= k;
+  return list;
 }
 export function advanceRipples(list, dt, depth, current) {
   for (const r of list) r.phase = (r.phase - dt * (waveSpeedRad(r.k, depth) + r.kx * current)) % (2 * Math.PI);
@@ -179,3 +183,20 @@ export function makeFloat(radius, density = 0.5) {
   };
   return b;
 }
+
+// ------------------------------------------------------------ light in water ----
+// Colour and murkiness of water carrying silt, for red, green and blue (650, 550, 450 nm).
+// Pure water absorbs as measured by Pope and Fry (1997). Silt scatters 0.51 m2/g (Babin et al. 2003, JGR);
+// its absorption, the 2% of light it sends back and the dissolved matter are typical values we assume.
+const WAVE = [650, 550, 450], A_WATER = [0.325, 0.0565, 0.00922];                       // nm, 1/m
+export function waterOptics(silt) {                 // g/m3 (same as mg/l)
+  const albedo = [], kd = [];
+  WAVE.forEach((nm, i) => {
+    const a = A_WATER[i] + 0.041 * silt * Math.exp(-0.0123 * (nm - 443)) + 0.2 * Math.exp(-0.015 * (nm - 440)), b = 0.51 * silt, back = 0.02 * b;
+    albedo.push(0.33 * back / (a + back) * 0.54 * Math.PI / 1.5);                     // Morel and Prieur (1977), then out through the surface
+    kd.push(Math.sqrt(a * a + 0.256 * a * b));                                        // Kirk (1984): fading of daylight with depth
+  });
+  return { albedo, kd };
+}
+// Total slope variance that wind gives a clean water surface (Cox and Munk 1954), wind in m/s.
+export const slopeVariance = (wind) => 0.003 + 0.00512 * wind;

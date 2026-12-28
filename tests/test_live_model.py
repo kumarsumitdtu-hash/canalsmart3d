@@ -60,6 +60,8 @@ def test_textures_are_served():
     for name in ("grass", "soil", "earth", "road", "concrete", "brick", "stone"):
         for suffix in ("", "_n"):
             assert os.path.exists(os.path.join(ROOT, "static", "textures", f"{name}{suffix}.webp"))
+    for name in ("sky", "trees", "tufts"):
+        assert os.path.exists(os.path.join(ROOT, "static", "textures", f"{name}.webp"))
     with open(os.path.join(ROOT, ".streamlit", "config.toml"), encoding="utf-8") as f:
         assert "enableStaticServing = true" in f.read()
 
