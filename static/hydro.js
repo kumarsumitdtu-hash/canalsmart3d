@@ -44,8 +44,8 @@ export function makeModel(c) {
     return 0.5 * (lo + hi);
   }
 
-  function state(silt, nIncPct, Q) {
-    const n = c.n * (1 + nIncPct / 100), bank = c.D + c.freeboard;
+  function state(silt, nIncPct, Q, nWeeds = 0) {
+    const n = Math.max(c.n * (1 + nIncPct / 100), nWeeds), bank = c.D + c.freeboard;
     const capacity = discharge(c.D, silt, n), wl = normalDepth(Q, silt, n);
     const flow = Number.isFinite(wl) ? props(wl, silt) : { A: NaN, P: NaN, R: NaN };
     const V = Q / flow.A;

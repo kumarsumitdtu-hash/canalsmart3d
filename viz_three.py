@@ -47,6 +47,7 @@ def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=False, ve=1.5, 
         D=des.D, S=des.S, n=des.n, Q=des.Q, V=des.V, freeboard=freeboard, dmm=d_mm,
         m=None if lined else des.extra.get("m", 1.0),
         secY=np.asarray(des.section.y).tolist(), secX=np.asarray(des.section.x).tolist(),
+        weeds=[] if lined else [dict(name=name, n=n, row=row) for name, n, row in iscodes.WEEDS],   # the table is for unlined canals
     )
 
 

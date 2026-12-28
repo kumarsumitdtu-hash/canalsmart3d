@@ -229,8 +229,12 @@ def live_tab(des, freeboard, lined, d_mm):
     if st.toggle("Show figures with axes, for the report"):
         c1, c2 = st.columns(2)
         silt = c1.slider("Silt deposit thickness (cm)", 0, int(des.D * 70), 0) / 100
-        n_inc = c2.slider("Increase in roughness n (%)", 0, 60, 0)
-        r = h.silt_effect(des, silt, n_inc, freeboard)
+        if lined:
+            r = h.silt_effect(des, silt, c2.slider("Increase in roughness n (%)", 0, 60, 0), freeboard)
+        else:
+            n_of = {iscodes.NO_WEEDS: 0.0, **{name: n for name, n, _ in iscodes.WEEDS}}
+            weeds = c2.selectbox("Grass and weeds (n from IS 7112 Annex D, Table 3)", list(n_of))
+            r = h.silt_effect(des, silt, 0, freeboard, n_of[weeds])
         slow = not lined and math.isfinite(r.wl_same_q) and \
             r.velocity / h.kennedy_v0(r.wl_same_q - silt, des.extra["m"]) < 0.9
         st.plotly_chart(viz.section_2d(des, silt, r.wl_same_q, freeboard, "Cross-section with silt"), width="stretch")
@@ -477,7 +481,8 @@ with tabs[3]:
 def time_tab(des):
     c1, c2, c3 = st.columns(3)
     r_cm = c1.number_input("Silting rate (cm per year)", 0.5, 30.0, 5.0, 0.5)
-    n_yr = c2.number_input("Roughness increase (% per year)", 0.0, 10.0, 2.0, 0.5)
+    n_yr = c2.number_input("Roughness increase (% per year)", 0.0, 10.0, 2.0, 0.5,
+                           help="An assumption. IS 7112 gives n for a canal with weeds, but no code gives a yearly rate.")
     thr = c3.slider("Desilt when capacity falls below (%)", 50, 95, 80)
     data = h.capacity_over_time(des, r_cm, 15, n_yr)
     df = pd.DataFrame(data, columns=["Year", "Silt (m)", "Capacity (cumecs)", "Loss (%)"])
