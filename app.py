@@ -27,6 +27,7 @@ import designer as dz
 import hydraulics as h
 import iscodes
 import palette
+import realcanal as rc
 import viz
 import viz3d
 import viz_three
@@ -263,7 +264,7 @@ def example_check(des):
             return
 
 
-tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if", "About"])
+tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if", "Real canal", "About"])
 
 def which_canal():
     """On the tabs that use the design: say which canal this is."""
@@ -456,27 +457,27 @@ def show_metrics(values):
             st.metric(label, value, width="content")
 
 
-def before_and_after(des, r, freeboard):
+def before_and_after(des, r, freeboard, key="wi"):
     a, b = st.columns(2)
     a.plotly_chart(viz.section_2d(des, 0.0, des.D, freeboard, f"Before: {des.Q:g} cumecs, as designed"), width="stretch",
-                   key="wi_before")
+                   key=f"{key}_before")
     b.plotly_chart(viz.section_2d(des, r.silt, min(r.wl_same_q, des.D + freeboard), freeboard, f"After: {r.Q:g} cumecs"),
-                   width="stretch", key="wi_after")
+                   width="stretch", key=f"{key}_after")
     st.caption("Heights are drawn twice as large as widths."
                + (" The water does not fit between the banks, so it is drawn up to the top." if r.overtopping else ""))
 
 
-def curve(x, y, now, title, x_title, y_title, hover, limits, x_range=None):
+def curve(x, y, now, title, x_title, y_title, hover, limits, x_range=None, key="wi_curve", mark="Now"):
     """Line with the present state marked. limits: (height, colour, text)."""
     fig = go.Figure(go.Scatter(x=x, y=y, mode="lines", line=dict(color=palette.WATER, width=3), fill="tozeroy",
                                fillcolor="rgba(23,126,143,0.12)", hovertemplate=hover))
-    fig.add_trace(go.Scatter(x=[now[0]], y=[now[1]], mode="markers+text", text=["Now"], textposition="top center",
-                             marker=dict(size=13, color=palette.SILT), hovertemplate="Now: " + hover))
+    fig.add_trace(go.Scatter(x=[now[0]], y=[now[1]], mode="markers+text", text=[mark], textposition="top center",
+                             marker=dict(size=13, color=palette.SILT), hovertemplate=f"{mark}: " + hover))
     for at, color, text in limits:
         fig.add_hline(y=at, line_dash="dash", line_color=color, annotation_text=text, annotation_position="bottom left")
     fig.update_layout(title=title, height=360, showlegend=False, xaxis_title=x_title, yaxis_title=y_title,
                       yaxis_rangemode="tozero", xaxis_range=x_range)
-    st.plotly_chart(fig, width="stretch", key="wi_curve")
+    st.plotly_chart(fig, width="stretch", key=key)
 
 
 def rise_metrics(r, freeboard):
@@ -654,9 +655,63 @@ with tabs[3]:
 
 
 # ---------------------------------------------------------------------------
+# A real canal: published data beside the app's results
+# ---------------------------------------------------------------------------
+@st.fragment
+def real_canal_tab():
+    st.subheader("Upper Chenab Canal, Marala, Punjab (Pakistan)")
+    st.write("A real earth canal, with data from two published papers. This tab does not use your design.")
+    st.table(pd.DataFrame(rc.DATA, columns=["Quantity", "Value", "Kind of value", "Source"]).set_index("Quantity"))
+    st.caption("2009: [{}]({}). 2024: [{}]({}). The papers give different bed widths, so each result below takes "
+               "its inputs from one paper only.".format(*rc.PAPER_2009, *rc.PAPER_2024))
+
+    st.subheader("Water depth: published and this app")
+    st.table(pd.DataFrame([(case, kind, f"{theirs:.2f}", f"{ours:.2f}", f"{diff:+.0f}%")
+                           for case, kind, theirs, ours, diff in rc.comparison()],
+                          columns=["Case", "Published value is", "Published depth (m)", "This app (m)", "Difference"]
+                          ).set_index("Case"))
+    st.markdown("""
+- The first row is a design value. It shows that the app calculates like the canal's designers, not that it matches the real canal.
+- The two measured rows are close at the largest flow and **far off at the smallest flow**. The app assumes uniform flow, without
+  gates or backwater.
+- The 2024 paper prints only the largest and smallest values of its ten years. That each discharge and depth belong together
+  is our assumption.
+- Two measured points are too few to validate the app.""")
+
+    st.subheader("Silt: how much can this canal take?")
+    des, silt = rc.design(), rc.SILT
+    freeboard, clause = iscodes.min_freeboard(des.Q, False)
+    least = st.number_input("Least discharge the canal must deliver (% of design)", 10, 99, 80, 5, key="rc_least", width=360,
+                            help="Your own choice. The papers do not give it.")
+    limit, r = h.silt_at_capacity(des, least), h.silt_effect(des, silt, 0, freeboard)
+    text = (f"To deliver at least {des.Q * least / 100:.0f} cumecs, this canal can take **{limit * 100:.0f} cm** of silt. "
+            f"About {silt * 100:.0f} cm was measured in its upper reach by 2006, ")
+    if silt > limit:
+        st.warning(text + "which is more than this limit.")
+    else:
+        st.success(text + "which is within this limit.")
+    show_metrics([("Silt measured", f"{silt * 100:.0f} cm"), ("Silt limit", f"{limit * 100:.0f} cm"),
+                  ("Capacity with this silt", f"{r.capacity:.0f} cumecs"), ("Capacity lost", f"{r.capacity_loss_pct:.0f}%"),
+                  *rise_metrics(r, freeboard)])
+    before_and_after(des, r, freeboard, key="rc")
+    depths = np.linspace(0, 1.4 * max(silt, limit), 60)
+    curve(depths * 100, [h.silt_effect(des, s).capacity for s in depths], (silt * 100, r.capacity),
+          "Capacity as the silt builds up", "Silt on the bed (cm)", "Capacity (cumecs)",
+          "%{x:.0f} cm, %{y:.0f} cumecs<extra></extra>",
+          [(des.Q * least / 100, palette.ALERT, f"Your limit, {least}% of design")], key="rc_curve", mark="Measured by 2006")
+    st.caption(f"The silt depth is measured. The capacity, water level and limit are calculated: neither paper gives the capacity "
+               f"lost. Assumed: silt lies level along the whole reach, the slope stays as designed, n = {des.n:.4f} is fitted to "
+               f"the design discharge, side slope {rc.SIDE_SLOPE:g}:1, freeboard {freeboard:g} m from {clause}.")
+
+
+with tabs[4]:
+    real_canal_tab()
+
+
+# ---------------------------------------------------------------------------
 # About
 # ---------------------------------------------------------------------------
-with tabs[4]:
+with tabs[5]:
     st.markdown("""
 **Methods used**
 - Kennedy: V0 = 0.55 m y^0.64 with Kutter's formula (Garg eqs 4.19, 4.20)
@@ -688,6 +743,9 @@ with tabs[4]:
 
 **Validated against Garg's solved examples**: 4.6, 4.7, 4.9 (Kennedy, Lacey), 5.2 (unlined and lined
 section). See `tests/test_hydraulics.py`.
+
+**Compared with a real canal**: the Real canal tab sets the app beside published data of the Upper Chenab Canal. This is a
+comparison, not a validation.
 
 **Limits of this model**: 1D uniform flow, uniform silt layer, no CFD. Unsteady flow appears only in the 3D
 gate wave. The code checks cover the cross-section only. They do not cover structures, bank stability, or under-drainage. IS 10430 does not cover rectangular sections.
