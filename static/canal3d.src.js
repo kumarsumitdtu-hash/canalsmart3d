@@ -539,7 +539,7 @@ function moveDrift(dt) {
 
 // Silt grains in the first stretch behind the cut: they settle at their fall velocity while
 // eddies lift them, and travel at the water speed of their own height. Drawn larger than life.
-const GRAINS = 3600, REACH = 26, fall = P.fallVelocity(C.dmm);
+const GRAINS = 3600, REACH = 26, fall = C.dmm ? P.fallVelocity(C.dmm) : 0;      // no size, no grains: a lined canal
 const grains = Array.from({ length: GRAINS }, () => ({ s: Math.random() * REACH, f: 1.9 * Math.random() - 0.95, z: Math.random() }));
 const dot = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 32;
@@ -548,10 +548,11 @@ const dot = (() => {
 })();
 const grainGeo = new THREE.BufferGeometry(); grainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(GRAINS * 3), 3));
 const grainMesh = new THREE.Points(grainGeo, new THREE.PointsMaterial({ color: 0xd9a566, size: 0.03, sizeAttenuation: true, map: dot, alphaTest: 0.5 }));
-grainMesh.frustumCulled = false; scene.add(grainMesh);
+grainMesh.frustumCulled = false; grainMesh.visible = !!C.dmm; scene.add(grainMesh);
 let grainsReady = false;
 function moveGrains(dt) {
   if (!field) return;
+  if (!C.dmm) return;
   const rounds = grainsReady ? 1 : 150, h = grainsReady ? dt : 0.15; grainsReady = true;     // start from a settled cloud
   const p = grainGeo.attributes.position, flat = model.half(shown.silt);
   grains.forEach((g, i) => {

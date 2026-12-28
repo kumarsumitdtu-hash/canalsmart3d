@@ -217,28 +217,33 @@ def section_metrics(des):
 # Each tab body is a fragment, so moving a control reruns that tab only.
 @st.fragment
 def live_tab(des, freeboard, lined, d_mm):
-    if des.method != "Lacey":        # a Lacey design already fixes the silt by its bed soil
+    show_silt = not des.method.startswith("Lined")      # a lined canal is designed to run fast enough to carry its silt
+    if show_silt and des.method != "Lacey":             # a Lacey design already fixes the silt by its bed soil
         d_mm = st.number_input("Silt size in the water (mm)", 0.05, 2.0, d_mm, 0.01, width=220,
                                help="Only for the silt in this view. It does not change the design.")
     st.iframe(viz_three.html(viz_three.scene_data(
-        des, freeboard, lined, d_mm=d_mm, lining=case.lining, position=inputs.get("position") if surface_has_position else None)), height="content",
+        des, freeboard, lined, d_mm=d_mm if show_silt else None, lining=case.lining,
+        position=inputs.get("position") if surface_has_position else None)), height="content",
               alt="3D canal with flow and roughness controls")
-    rn = h.rouse_number(d_mm, des.section.props(des.D)[2], des.S)
-    st.caption(f"Heights are drawn 1.5 times larger than widths. Rouse number at design flow is {rn:.2f}. "
-               f"{h.transport_mode(rn)}.")
+    note = "Heights are drawn 1.5 times larger than widths."
+    if show_silt:
+        rn = h.rouse_number(d_mm, des.section.props(des.D)[2], des.S)
+        note += f" Rouse number at design flow is {rn:.2f}. {h.transport_mode(rn)}."
+    st.caption(note)
     if st.toggle("Show figures with axes, for the report"):
+        silt, n = 0.0, None
         c1, c2 = st.columns(2)
-        silt = c1.slider("Silt deposit thickness (cm)", 0, int(des.D * 70), 0) / 100
-        if lined:
-            r = h.silt_effect(des, silt, 0, freeboard)       # IS 10430 gives no n for weeds
-        else:
+        if show_silt:
+            silt = c1.slider("Silt deposit thickness (cm)", 0, int(des.D * 70), 0) / 100
+        if not lined:                # IS 10430 gives no n for weeds
             n_design = round(des.n, 4)
             n = c2.number_input("Roughness n, with grass and weeds", 0.01, 0.15, n_design, 0.001, format="%.4f")
             c2.caption(iscodes.WEEDS_HINT if n == n_design else iscodes.weeds_for(n))
-            r = h.silt_effect(des, silt, 0, freeboard, None if n == n_design else n)
+            n = None if n == n_design else n
+        r = h.silt_effect(des, silt, 0, freeboard, n)
         slow = not lined and math.isfinite(r.wl_same_q) and \
             r.velocity / h.kennedy_v0(r.wl_same_q - silt, des.extra["m"]) < 0.9
-        st.plotly_chart(viz.section_2d(des, silt, r.wl_same_q, freeboard, "Cross-section with silt"), width="stretch")
+        st.plotly_chart(viz.section_2d(des, silt, r.wl_same_q, freeboard, "Cross-section with silt" if show_silt else "Cross-section"), width="stretch")
         st.plotly_chart(viz3d.canal_3d(des, silt, r.wl_same_q, freeboard, lined=lined,
                                        show_axes=True, ve=1.5, slow=slow), width="stretch")
 

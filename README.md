@@ -15,7 +15,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - n, B/D ratio aur freeboard me aam values pehle se bhari hain, badal sakte ho.
    - IS code check chuni hui canal ka hi dikhta hai, inputs ke saamne. Unlined: IS 7112, IS 4701. Lined: IS 10430 aur lining ka code.
    - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.
-   - Silt size design me nahi poochte, kyunki usse section nahi badalta. Woh 3D design me hai (Lacey me user ki silt size se aata hai).
+   - Silt size design me nahi poochte, kyunki usse section nahi badalta. Woh 3D design me hai, lined canal ko chhod kar (Lacey me user ki silt size se aata hai).
    - **Silt type** (Kennedy): user m bharta hai, check Garg Table 4.2 se silt ka naam batata hai. 0.7 se 1.3 (Garg ki recommended values) PASS, bahar CHECK.
    - **Silt type** (Lacey): check batata hai ki size kis material ka hai (Garg Table 4.6). Silt, sand ya bajri PASS, gravel ya 0.05 mm se baareek CHECK, boulders FAIL. Yeh hadd kisi IS code me nahi hai: Garg art. 4.7.4.2 ki shart (loose alluvium) se app ne li hai.
    Result: dimension wala section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
