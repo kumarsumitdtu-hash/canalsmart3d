@@ -114,3 +114,33 @@ def test_rect_design_ratio():
     for Q in (0.5, 10, 500):
         d = h.rect_design_ratio(Q, 1 / 5000, 0.015, 2.0)
         assert close(d.B, 2 * d.D, 0.02)
+
+
+def test_what_if_silt_by_hand():
+    # Rectangular, B = 6 m: with s of silt, A = B (D - s) and P = B + 2 (D - s)
+    d = h.rect_design(20, 1 / 5000, 0.015, 6.0)
+    y = d.D - 0.3
+    A, P = 6 * y, 6 + 2 * y
+    r = h.silt_effect(d, 0.3, freeboard=0.75)
+    assert close(r.capacity, A / 0.015 * (A / P) ** (2 / 3) * (1 / 5000) ** 0.5, 0.001)
+    assert close(h.silt_volume_per_km(d, 0.3), 6 * 0.3 * 1000, 0.001)
+    # Constant width: the same water depth carries Q over the silt only if P does not change, which it does not here
+    assert close(r.wl_rise, 0.3, 0.001)
+
+
+def test_silt_at_capacity():
+    designs = [h.lacey(10, 1.0), h.rect_design(20, 1 / 5000, 0.015, 6.0),
+               h.lined_design(20, 1 / 5000, 0.016, "triangular"), h.lined_design(20, 1 / 5000, 0.016, "trapezoidal")]
+    for d in designs:
+        for pct in (50, 80, 95):
+            s = h.silt_at_capacity(d, pct)
+            assert 0 < s < d.D
+            assert close(h.silt_effect(d, s).capacity, d.Q * pct / 100, 0.001)
+
+
+def test_silt_steps_agree_with_the_result():
+    d = h.lacey(10, 1.0)
+    r = h.silt_effect(d, 0.2, freeboard=0.75)
+    text = " ".join(h.silt_steps(d, r, 0.75))
+    for value in (f"{r.capacity:.2f} cumecs", f"rise of {r.wl_rise:.2f} m", f"{h.silt_volume_per_km(d, 0.2):,.0f} m³"):
+        assert value in text

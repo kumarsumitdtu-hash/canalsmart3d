@@ -354,10 +354,21 @@ def provisions(des: h.Design, lined: bool):
     ]
 
 
+SILT_SURVEY = ("IS 4839 (Part 1):1992 cl 2.3.1: when the canal is closed, uncover the bed bars and record the depth of silt "
+               "over them.")
+
+
+def silt_cause(lined: bool) -> str:
+    """What the maintenance code says about silt settling in a canal that is in use."""
+    if lined:
+        return "IS 4839 (Part 2):1992 cl 3.1.1: normally no silt should be allowed to settle in a lined canal."
+    return ("IS 4839 (Part 1):1992 cl 2.3 says silt is likely to deposit in the distributaries and minors of run-of-river canals, "
+            "and that the silted bed should be surveyed just after the monsoon. Cl 2.2.3 says weeds cause silt to deposit.")
+
+
 def silt_rule(lined: bool) -> str:
     if lined:
-        return ("IS 4839 (Part 2):1992 cl 3.1.1: normally no silt should be allowed to settle in a lined canal. "
-                "The desilting limit above is your own choice, not a limit from the code.")
+        return "The cleaning limit is your own choice, not a limit from the code."
     return ("IS 4839 (Part 1):1992 cl 2.3: an unlined canal that is in regime and takes its full supply need not be "
             "cleared to the theoretical section. The note to cl 2.2.3.2 says to survey a problem channel once a year and others once in 5 years. "
-            "The desilting limit above is your own choice, not a limit from the code.")
+            "The cleaning limit is your own choice, not a limit from the code.")

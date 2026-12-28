@@ -3,7 +3,7 @@
 Web app jo canal section design karta hai, use 3D me dikhata hai, aur silting ka asar simulate karta hai.
 Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5). Automatic code checks: IS 7112:2002 aur IS 10430:2000, clause number ke saath.
 
-## Kya kya hai (7 tabs)
+## Kya kya hai (6 tabs)
 
 1. **Design**: user apni values bharta hai, phir **Design this canal** dabata hai. Form sirf wahi poochta hai jo us canal ke liye chahiye:
    - Unlined: Q, aur silt size mm me (Lacey), ya bed slope aur critical velocity ratio m (Kennedy), ya B/D ratio aur m (Kennedy).
@@ -33,10 +33,12 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
-4. **Soil type effect**: Garg Table 4.6 ki mitti chuno, uski Lacey canal baaki ke upar highlight hoti hai.
-5. **Silting over time**: silting rate se capacity vs saal, aur kab desilting chahiye.
-6. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio aur break-even lining cost (default = Example 5.1).
-7. **About**: methods aur limitations.
+4. **What if**: canal non-silting design hui hai, phir bhi silt jam jaye to kya hoga? Upar description hai, phir user silt batata hai:
+   naape hue bed level se (design aur aaj ka), ya saal aur cm per saal se. App capacity loss, paani ka chadhna, bacha freeboard,
+   nikaalne wali silt (m³ per km), safai ka kharcha, pehle aur baad ka section, aur step-by-step solution deti hai.
+   Silting rate, safai ki limit aur rate user ki apni values hain, kisi IS code se nahi.
+5. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio aur break-even lining cost (default = Example 5.1).
+6. **About**: methods aur limitations.
 
 ## Apne laptop pe kaise chalayein
 
@@ -102,7 +104,7 @@ Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daan
 | Lining thickness | - | IS 3873 Table 1, IS 3872 cl 7.1, IS 4515 Table 1 |
 | Drawing me dikhana hai | cl 4.4, 4.6, 4.7, 4.10.1: bank width, berm, dowel, cover | cl 8.3, 8.4, 8.5: berm, bank width, coping |
 
-IS 4839:1992 (desilting kab) aur IS 9447:1980 (seepage ki aam range) ka note Silting aur Lining economics tabs me hai.
+IS 4839:1992 (desilting kab) aur IS 9447:1980 (seepage ki aam range) ka note What if aur Lining economics tabs me hai.
 Garg ke examples side slope 0.5:1 lete hain, jo CHECK aata hai: IS 7112 A-1.3 ke hisaab se 0.5:1 regime me aane ke baad ki slope hai, khudai cl 4.2.1 ke hisaab se 1:1 ya usse flat karni hai.
 
 ## Tests (book ke solved examples)

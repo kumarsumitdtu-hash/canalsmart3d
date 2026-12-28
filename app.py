@@ -257,8 +257,8 @@ def example_check(des):
             return
 
 
-tabs = st.tabs(["Design", "3D design", "Compare canal types", "Soil type effect",
-                "Silting over time", "Lining economics", "About"])
+tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if",
+                "Lining economics", "About"])
 
 def which_canal():
     """On the tabs that use the design: say which canal this is."""
@@ -413,99 +413,131 @@ with tabs[2]:
 
 
 # ---------------------------------------------------------------------------
-# Soil type effect (unlined)
+# What if silt settles while the canal is running?
 # ---------------------------------------------------------------------------
-@st.fragment
-def soil_tab():
-    st.write("Lacey canals for each soil of Garg Table 4.6, at the same discharge. Pick a soil to bring it forward.")
-    names = [s for s, _ in h.SOIL_TABLE]
-    pick = st.pills("Soil", names, default="Standard silt", key="soil_pick") or "Standard silt"
-    c1, c2 = st.columns(2)
-    Q = c1.number_input("Q (cumecs)", 0.5, 500.0, 10.0, 0.5, key="qs")
-    s_test = c2.slider("Silt thickness for comparison (cm)", 5, 60, 15, key="st") / 100
-    silts = tuple(np.linspace(0, 0.6, 25).tolist())
-    rows, fig1, fig2 = [], go.Figure(), go.Figure()
-    for name, dmm in sorted(h.SOIL_TABLE, key=lambda s: s[0] == pick):   # picked soil drawn last, on top
-        try:
-            d = h.lacey(Q, h.silt_factor(dmm), 0.5)
-        except ValueError:
-            continue
-        line = dict(color=palette.SILT, width=3.5) if name == pick else dict(color=palette.MUTED, width=1.5)
-        fig1.add_trace(go.Scatter(x=np.array(silts) * 100, y=loss_curve(d, (name, Q), silts), mode="lines",
-                                  name=name, line=line, hovertemplate=f"{name}: %{{y:.0f}}%<extra></extra>"))
-        Y, Z = viz.lateral_profile(d, 0.0, 0.0)
-        fig2.add_trace(go.Scatter(x=Y, y=Z, mode="lines", name=name, line=line,
-                                  hovertemplate=f"{name}<extra></extra>"))
-        rn = h.rouse_number(dmm, d.section.props(d.D)[2], d.S)
-        loss = h.silt_effect(d, s_test).capacity_loss_pct if s_test < d.D else 100.0
-        rows.append((name, dmm, round(h.silt_factor(dmm), 2), round(d.D, 2), round(d.B, 2), f"1 in {1/d.S:,.0f}",
-                     round(loss, 1), round(rn, 2), h.transport_mode(rn).split(":")[0]))
-    if not rows:
-        st.warning("Lacey's equations give no trapezoidal section at this discharge. Try a larger Q.")
-        return
-    loss_col = f"Loss at {s_test*100:.0f} cm silt (%)"
-    df = pd.DataFrame(rows, columns=["Soil", "d (mm)", "f", "D (m)", "B (m)", "Slope", loss_col,
-                                     "Rouse no.", "Transport"]).sort_values("d (mm)")
-    if pick in set(df["Soil"]):
-        p = df[df["Soil"] == pick].iloc[0]
-        with st.container(horizontal=True, gap="large"):
-            for label, value in [("Depth", f"{p['D (m)']:.2f} m"), ("Bed width", f"{p['B (m)']:.2f} m"),
-                                 ("Bed slope", p["Slope"]), ("Capacity loss", f"{p[loss_col]:.0f}%"),
-                                 ("Sediment moves as", p["Transport"])]:
-                st.metric(label, value, width="content")
-    fig1.add_vline(x=s_test * 100, line_color=palette.SILT, line_dash="dash")
-    fig1.update_layout(title="Capacity loss", xaxis_title="Silt (cm)", yaxis_title="Capacity loss (%)",
-                       height=380, showlegend=False)
-    fig2.update_layout(title="Designed cross-section", xaxis_title="Width (m)", yaxis_title="Depth (m)",
-                       height=380, showlegend=False)
+MEASURED, BY_YEARS = "Measured bed levels", "Years and silting rate"
+
+
+def silt_inputs():
+    """Depth of silt (m) from the user's own values, and the rate (m per year) when that is how they gave it.
+    The depth is None until the values are in."""
+    how = st.radio("How do you know the silt?", [MEASURED, BY_YEARS], key="wi_how", horizontal=True)
     a, b = st.columns(2)
-    a.plotly_chart(fig1, width="stretch", key="soil_loss")
-    b.plotly_chart(fig2, width="stretch", key="soil_section")
-    fig3 = go.Figure(go.Bar(x=df["Soil"], y=df["Rouse no."],
-                            marker_color=[palette.SILT if s == pick else palette.MUTED for s in df["Soil"]]))
-    fig3.add_hline(y=0.8, line_dash="dot", annotation_text="wash load below")
-    fig3.add_hline(y=2.5, line_dash="dot", annotation_text="bed load above")
-    fig3.update_layout(title="How the sediment moves (Rouse number)", height=330)
-    st.plotly_chart(fig3, width="stretch", key="soil_rouse")
-    st.dataframe(df, hide_index=True, width="stretch")
-    st.caption("Coarser soil gives a shallower regime section, so the same silt takes a bigger share of the depth.")
+    if how == MEASURED:
+        with a:
+            old = st.number_input("Design bed level (m)", -500.0, 9000.0, None, 0.05, key="wi_old", placeholder="e.g. 100.00")
+        with b:
+            new = st.number_input("Bed level today (m)", -500.0, 9000.0, None, 0.05, key="wi_new", placeholder="e.g. 100.30")
+        st.caption(iscodes.SILT_SURVEY)
+        return (None if old is None or new is None else round(new - old, 4)), None
+    with a:
+        years = st.number_input("Years since the last cleaning", 0.0, 100.0, None, 1.0, key="wi_years", format="%g",
+                                placeholder="e.g. 6")
+    with b:
+        rate = st.number_input("Silting rate (cm per year)", 0.1, 100.0, None, 0.5, key="wi_rate", format="%g",
+                               placeholder="e.g. 5")
+    st.caption("The rate is your value, from past cleaning records of the canal. The app does not predict it.")
+    return (None if years is None or rate is None else years * rate / 100), rate and rate / 100
+
+
+@st.fragment
+def what_if_tab(des, freeboard, lined):
+    for key in [k for k in state if k.startswith("wi_")]:
+        state[key] = state[key]         # keep the fields of the method that is not on show
+    st.subheader("What if silt settles in this canal?")
+    st.write("A canal is designed to be non-silting: its water should be fast enough to carry the silt along. "
+             "Silt can still settle while the canal is in use, for example when the river brings much more silt in the monsoon, "
+             "when the canal runs below its design discharge, or when weeds slow the water. "
+             "Enter how much silt has settled. This tab then shows how much discharge the canal has lost, how far the "
+             "water rises, how much freeboard is left and how much silt has to be removed.")
+    st.caption(iscodes.silt_cause(lined))
+
+    with st.container(border=True):
+        silt, rate = silt_inputs()
+        a, b = st.columns(2)
+        with a:
+            least = st.number_input("Clean the canal when capacity falls below (% of design)", 10, 99, 80, 5, key="wi_least",
+                                    help="Your own choice. No IS code gives this limit.")
+        with b:
+            price = st.number_input("Cost of removing silt (Rs per m³), if you know it", 0.0, 1e5, None, 10.0, key="wi_price",
+                                    format="%g", placeholder="Optional")
+    if silt is None:
+        st.info("Fill in both values to see what the silt does to this canal.")
+        return
+    if silt < 0:
+        st.warning(f"The bed today is {-silt * 100:.0f} cm below the design level, so the bed has scoured. "
+                   "This tab is only for silt above the design bed.")
+        return
+    if silt > 0.95 * des.D:
+        st.error(f"{silt * 100:.0f} cm of silt fills this canal, which is {des.D * 100:.0f} cm deep. Check the values.")
+        return
+
+    r = h.silt_effect(des, silt, 0, freeboard)
+    volume = h.silt_volume_per_km(des, silt)
+    cap_pct = 100 - r.capacity_loss_pct
+    loss = max(0.0, r.capacity_loss_pct)
+    limit = h.silt_at_capacity(des, least)
+
+    st.subheader("What it does")
+    found = f"{silt * 100:.0f} cm of silt cuts the capacity by {loss:.0f}%, from {des.Q:g} to {r.capacity:.1f} cumecs."
+    remove = f"Remove the silt: {volume:,.0f} m³ per km" + (f", about Rs {volume * price:,.0f} per km." if price else ".")
+    if silt == 0:
+        st.success("No silt has settled. The canal carries its design discharge.")
+    elif r.overtopping:
+        st.error(f"{found} The design discharge no longer fits: the water would go over the banks. {remove}")
+    elif cap_pct < least:
+        st.warning(f"{found} That is below your limit of {least}%. {remove}")
+    else:
+        st.success(f"{found} That is within your limit of {least}%"
+                   + (", but a lined canal should normally be kept free of silt." if lined else ", so cleaning can wait."))
+    with st.container(horizontal=True, gap="medium"):
+        for label, value in [("Silt on the bed", f"{silt * 100:.0f} cm"),
+                             ("Capacity now", f"{r.capacity:.1f} cumecs"),
+                             ("Capacity lost", f"{loss:.0f}%"),
+                             ("Water rises by", f"{max(0.0, r.wl_rise):.2f} m" if math.isfinite(r.wl_rise) else "Over the bank"),
+                             ("Freeboard left", f"{max(0.0, r.freeboard_left):.2f} of {freeboard:.2f} m"),
+                             ("Silt to remove", f"{volume:,.0f} m³/km"),
+                             *([("Cost of cleaning", f"Rs {volume * price:,.0f}/km")] if price else [])]:
+            st.metric(label, value, width="content")
+    code_fb, clause = iscodes.min_freeboard(des.Q, lined)
+    if 0 <= r.freeboard_left < code_fb - 0.005:
+        st.caption(f"The freeboard left is less than the {code_fb:.2f} m of {clause}.")
+
+    a, b = st.columns(2)
+    a.plotly_chart(viz.section_2d(des, 0.0, des.D, freeboard, "Before: as designed"), width="stretch", key="wi_before")
+    b.plotly_chart(viz.section_2d(des, silt, min(r.wl_same_q, des.D + freeboard), freeboard, "After: with the silt"),
+                   width="stretch", key="wi_after")
+    st.caption(f"Both carry {des.Q:g} cumecs" + (", but after silting the water does not fit between the banks" if r.overtopping else "")
+               + ". Heights are drawn twice as large as widths.")
+
+    per_x = rate or 0.01                # metres of silt for one unit of the x axis: a year, or a centimetre
+    unit = "years" if rate else "cm"
+    depths = np.linspace(0, min(0.95 * des.D, 1.4 * max(silt, limit)), 60)
+    caps = [h.silt_effect(des, s).capacity for s in depths]
+    fig = go.Figure(go.Scatter(x=depths / per_x, y=caps, mode="lines", line=dict(color=palette.WATER, width=3),
+                               fill="tozeroy", fillcolor="rgba(23,126,143,0.12)",
+                               hovertemplate=f"%{{x:.1f}} {unit}: %{{y:.1f}} cumecs<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[silt / per_x], y=[r.capacity], mode="markers+text", text=["Now"], textposition="top right",
+                             marker=dict(size=13, color=palette.SILT), hovertemplate="Now: %{y:.1f} cumecs<extra></extra>"))
+    fig.add_hline(y=des.Q * least / 100, line_dash="dash", line_color=palette.ALERT, annotation_text=f"Your limit, {least}% of design",
+                  annotation_position="bottom left")
+    fig.update_layout(title="Capacity as the silt builds up", height=360, showlegend=False,
+                      xaxis_title="Years since the last cleaning" if rate else "Silt on the bed (cm)",
+                      yaxis_title="Capacity (cumecs)", yaxis_rangemode="tozero")
+    st.plotly_chart(fig, width="stretch", key="wi_curve")
+    st.write(f"This canal reaches your limit at about {limit * 100:.0f} cm of silt"
+             + (f", {limit / rate:.1f} years after a cleaning at {rate * 100:g} cm per year." if rate else "."))
+
+    st.subheader("Step-by-step solution")
+    for i, step in enumerate(h.silt_steps(des, r, freeboard), 1):
+        st.markdown(f"{i}. {step}")
+    st.caption("Assumed: the silt lies level over the whole bed, along the whole reach, and the roughness n and bed slope stay as "
+               "designed. " + iscodes.silt_rule(lined))
 
 
 with tabs[3]:
-    soil_tab()
-
-
-# ---------------------------------------------------------------------------
-# Silting over time
-# ---------------------------------------------------------------------------
-@st.fragment
-def time_tab(des):
-    c1, c2, c3 = st.columns(3)
-    r_cm = c1.number_input("Silting rate (cm per year)", 0.5, 30.0, 5.0, 0.5)
-    n_yr = c2.number_input("Roughness increase (% per year)", 0.0, 10.0, 2.0, 0.5,
-                           help="An assumption. IS 7112 gives n for a canal with weeds, but no code gives a yearly rate.")
-    thr = c3.slider("Desilt when capacity falls below (%)", 50, 95, 80)
-    data = h.capacity_over_time(des, r_cm, 15, n_yr)
-    df = pd.DataFrame(data, columns=["Year", "Silt (m)", "Capacity (cumecs)", "Loss (%)"])
-    fig = go.Figure(go.Scatter(x=df["Year"], y=df["Capacity (cumecs)"], mode="lines", name="Capacity",
-                               line=dict(color=palette.WATER, width=3), fill="tozeroy", fillcolor="rgba(23,126,143,0.12)"))
-    fig.add_hline(y=des.Q * thr / 100, line_dash="dash", line_color=palette.ALERT, annotation_text=f"{thr}% of design")
-    fig.update_layout(xaxis_title="Years since last desilting", yaxis_title="Capacity (cumecs)", height=400)
-    st.plotly_chart(fig, width="stretch", key="time")
-    below = df[df["Capacity (cumecs)"] < des.Q * thr / 100]
-    if len(below):
-        yr = int(below["Year"].iloc[0])
-        s_at = float(below["Silt (m)"].iloc[0])
-        st.success(f"Desilting needed after about {yr} years (silt about {s_at*100:.0f} cm, "
-                   f"{h.silt_volume_per_km(des, s_at):,.0f} m3 per km).")
-    else:
-        st.success("Capacity stays above the limit for 15 years.")
-    st.caption(iscodes.silt_rule(lined))
-
-
-with tabs[4]:
     which_canal()
-    time_tab(des)
+    what_if_tab(des, freeboard, lined)
 
 
 # ---------------------------------------------------------------------------
@@ -550,21 +582,21 @@ def economics_tab():
     st.plotly_chart(fig, width="stretch", key="bc")
 
 
-with tabs[5]:
+with tabs[4]:
     economics_tab()
 
 
 # ---------------------------------------------------------------------------
 # About
 # ---------------------------------------------------------------------------
-with tabs[6]:
+with tabs[5]:
     st.markdown("""
 **Methods used**
 - Kennedy: V0 = 0.55 m y^0.64 with Kutter's formula (Garg eqs 4.19, 4.20)
 - Lacey: V, R, A, P, S (Garg eqs 4.23 to 4.28), silt factor f = 1.76 sqrt(d) (eq 4.24, Table 4.6)
 - Lined sections with rounded corners (Garg art 5.5, IS 10430), Manning's formula
 - Silting: flat deposit of thickness s inside the designed section; capacity by Manning with the
-  design-calibrated n, optionally increased for bed forms and weeds
+  design-calibrated n. The What if tab takes the silt depth from the user and does not predict it
 - Sediment transport mode: Rouse number w / (0.4 u*), fall velocity by Ferguson and Church (2004)
 - 3D design: the same Manning model runs in the browser and is tested against the Python one
 - Gate wave: Saint-Venant equations, finite volumes with HLL fluxes, shown 30 times faster than real

@@ -418,15 +418,32 @@ def silt_volume_per_km(des: Design, silt: float) -> float:
     return 2.0 * float(np.trapezoid(xs, ys)) * 1000.0
 
 
-def capacity_over_time(des: Design, rate_cm_per_year: float, years: int = 15,
-                       n_increase_pct_per_year: float = 0.0):
-    out = []
-    for t in range(0, years + 1):
-        s = rate_cm_per_year / 100.0 * t
-        s = min(s, des.D * 0.95)
-        r = silt_effect(des, s, n_increase_pct_per_year * t)
-        out.append((t, s, r.capacity, r.capacity_loss_pct))
-    return out
+def silt_at_capacity(des: Design, percent: float) -> float:
+    """Silt depth (m) at which the capacity has fallen to this percentage of the design discharge."""
+    return _bisect(lambda s: silt_effect(des, s).capacity - des.Q * percent / 100, 0.0, 0.999 * des.D, iters=40)
+
+
+def silt_steps(des: Design, r: SiltResult, freeboard: float) -> list[str]:
+    """Working of `silt_effect` and `silt_volume_per_km`, in words."""
+    A0, P0, R0, _ = des.section.props(des.D)
+    A, P, R, _ = des.section.props(des.D, r.silt)
+    steps = [
+        f"Silt on the bed: s = {r.silt:.2f} m, so {des.D - r.silt:.2f} m of the {des.D:.2f} m depth is left for water",
+        f"As designed: A = {A0:.2f} m², P = {P0:.2f} m, R = A/P = {R0:.3f} m, Q = {des.Q:g} cumecs",
+        f"With silt, water at the design level: A = {A:.2f} m², P = {P:.2f} m, R = {R:.3f} m",
+        f"Manning: Q = (1/n) A R^(2/3) S^(1/2) with n = {r.n:.4f}, S = 1 in {1 / des.S:,.0f}: Q = {r.capacity:.2f} cumecs, "
+        f"which is {100 * r.capacity / des.Q:.1f}% of the design",
+    ]
+    if math.isfinite(r.wl_same_q):
+        steps.append(f"To carry {des.Q:g} cumecs the water must stand {r.wl_same_q:.2f} m above the design bed, "
+                     f"a rise of {r.wl_rise:.2f} m (Manning again, solved for the depth)")
+        steps.append(f"Freeboard left = {freeboard:.2f} - {r.wl_rise:.2f} = {r.freeboard_left:.2f} m"
+                     + (". It is negative, so the water goes over the banks" if r.overtopping else ""))
+    else:
+        steps.append(f"{des.Q:g} cumecs does not fit in this section at any water level")
+    volume = silt_volume_per_km(des, r.silt)
+    steps.append(f"Silt to remove = silted area x 1000 m = {volume / 1000:.3f} x 1000 = {volume:,.0f} m³ per km")
+    return steps
 
 
 # ---------------------------------------------------------------------------
