@@ -4,11 +4,23 @@ Run:  streamlit run app.py
 Theory: S.K. Garg (Ch 4, 5). Code checks: iscodes.py (IS 7112, IS 10430, IS 4839, IS 9447).
 """
 import math
+import pathlib
+import sys
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+
+# Streamlit Cloud puts new code under a running server, which keeps the old version of our own modules in memory.
+# When a file has changed since they were loaded, forget them, so that all of them are loaded again together.
+_files = sorted(pathlib.Path(__file__).parent.glob("*.py"))
+_stamp = [(f.name, f.stat().st_mtime_ns) for f in _files]
+if getattr(sys, "canalsmart_stamp", None) != _stamp:
+    for f in _files:
+        if f.stem != "app":
+            sys.modules.pop(f.stem, None)
+    sys.canalsmart_stamp = _stamp
 
 import anim
 import designer as dz
