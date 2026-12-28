@@ -150,7 +150,7 @@ def check_slope(z: float, soil: str, position: str, lined: bool) -> Check:
     return Check("Side slope (H:V)", f"{z:g}:1", _ratio(lo, hi), clause, status, note)
 
 
-WEEDS_HINT = f"IS 7112 Table 3, normal values: {WEEDS[0][1]:.3f} (clean) to {WEEDS[-1][1]:.3f} (dense weeds)."
+WEEDS_HINT = f"IS 7112:2002, Annex D, Table 3. Normal n: {WEEDS[0][1]:.3f} (clean) to {WEEDS[-1][1]:.3f} (dense weeds)."
 
 
 def weeds_for(n: float) -> str:

@@ -16,6 +16,8 @@ button:hover{border-color:var(--water);color:var(--water)}
 .grip i{position:absolute;left:-15px;top:-15px;width:30px;height:30px;border-radius:50%;border:2px solid #fff;background:var(--water);box-shadow:0 1px 5px rgba(0,0,0,.45);cursor:ns-resize}
 .grip i::after{content:"";position:absolute;inset:6px 9px;background:#fff;clip-path:polygon(50% 0,100% 36%,0 36%,0 64%,100% 64%,50% 100%,0 64%,0 36%)}
 #grip-silt i{background:var(--silt)}
+/* Bed silt cannot be set by hand for now. To bring it back, delete the next line, which hides the slider and the grip. */
+#silt-row,#grip-silt{display:none!important}
 .grip span{position:absolute;right:24px;top:-13px;padding:3px 9px;border-radius:4px;background:#fff;font-weight:600;font-size:12.5px;white-space:nowrap;opacity:0;pointer-events:none}
 #play{background:var(--water);border-color:var(--water);color:#fff;flex:1}
 #play:hover{background:#12697a}
@@ -80,7 +82,7 @@ details label{margin-top:8px}
 </style></head><body>
 <div id="app">
   <div id="stage">
-    <div id="hint">Drag to look around.<br>Tap any part to measure it.<br>Pull the round grips to move water or silt.<br><span id="wave"></span></div>
+    <div id="hint">Drag to look around.<br>Tap any part to measure it.<br>Pull the round grip to move the water.<br><span id="wave"></span></div>
     <div id="legend">Water velocity<i></i><span>0</span><span id="legend-max"></span></div>
     <div class="tag" id="tag-wl"><span></span></div><div class="tag" id="tag-fsl">Design level</div><div class="tag" id="tag-silt"></div>
     <div id="pin"><div></div><div></div></div>
@@ -107,7 +109,7 @@ details label{margin-top:8px}
       <div><dt>Silt to remove</dt><dd><span id="r-vol"></span><small id="r-vol2"></small></dd></div>
     </dl>
     <hr>
-    <label class="s main"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
+    <label class="s main" id="silt-row"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
     <label class="s main"><span>Water released</span><span id="q-v"></span><input type="range" id="q" min="10" max="150" step="1"></label>
     <label class="s main" id="n-row" hidden><span>Roughness n, weeds</span><span id="n-v"></span><small id="n-range"></small><input type="number" id="n" min="0.01" max="0.15" step="0.001"><small id="n-is"></small></label>
     <label class="s main" id="nInc-row"><span>Extra roughness, weeds</span><span id="nInc-v"></span><input type="range" id="nInc" min="0" max="60" step="1"></label>
