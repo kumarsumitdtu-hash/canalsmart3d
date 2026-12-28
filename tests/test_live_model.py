@@ -88,3 +88,29 @@ def test_n_is_named_by_the_nearest_condition_in_python_and_browser():
     out = json.loads(subprocess.run(["node", "--input-type=module", "-e", code, arg], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
     assert out == [iscodes.weeds_for(n) for n in want]
     assert all(say in text for say, text in zip(want.values(), out))
+
+
+STATUS = """
+import { bankFullPct, flowStatus, makeModel } from './static/hydro.js';
+let raw = ''; for await (const c of process.stdin) raw += c;
+console.log(JSON.stringify(JSON.parse(raw).map((c) => {
+  const m = makeModel(c), full = bankFullPct(m, c) / 100, half = m.discharge(c.D + 0.5 * c.freeboard, 0, c.n) / c.Q;
+  return [0.5, 1, (1 + half) / 2, (half + full) / 2, full * 1.03].map((q) => flowStatus(m.state(0, 0, c.Q * q), c, 80));
+})));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+def test_message_follows_the_water_released():
+    """At or below design, in the freeboard, less than half of it left, over the bank."""
+    lined = [h.lined_design(19, 1 / 5000, 0.016, "trapezoidal"), h.lined_design(10, 1 / 5000, 0.016, "triangular"),
+             h.rect_design(10, 1 / 5000, 0.015, 6.0)]
+    payload = [viz_three.scene_data(d, 0.75, lined=True) for d in lined] + [viz_three.scene_data(h.lacey(10, 1.0), 0.75)]
+    out = json.loads(subprocess.run(["node", "--input-type=module", "-e", STATUS], input=json.dumps(payload), cwd=ROOT,
+                                    capture_output=True, text=True, check=True).stdout)
+    for case in out[:3]:
+        assert [level for level, _ in case] == ["ok", "ok", "high", "warn", "bad"]
+    for case in out:                     # an unlined canal can also have a word on its speed
+        assert "inside its design" not in "".join(text for _, text in case[2:])
+        assert [level for level, _ in case[2:]] == ["high", "warn", "bad"]
+        assert "above the design level" in case[2][1] and "Less than half" in case[3][1] and "over the bank" in case[4][1]

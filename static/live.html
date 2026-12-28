@@ -39,6 +39,7 @@ button:hover{border-color:var(--water);color:var(--water)}
 #legend span{font-size:12.5px;color:var(--soft)}#legend-max{float:right}
 #panel{grid-column:2;padding:14px 16px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:11px}
 #status{margin:0;padding:8px 10px;border-radius:4px;min-height:56px;background:#e7f0de;color:#39591f;font-weight:600;transition:background-color .4s,color .4s}
+#status[data-level=high]{background:#fdf4cf;color:#5f4c06}
 #status[data-level=warn]{background:#fbecd8;color:#74430f}
 #status[data-level=bad]{background:#f9e1dd;color:#8c1f13}
 #bar{position:relative;height:12px;border-radius:3px;background:#dfe8e8;overflow:hidden}
@@ -68,7 +69,7 @@ hr{border:0;border-top:1px solid var(--line);margin:1px 0;width:100%}
 @media(max-width:760px){#app{grid-template-columns:minmax(0,1fr)}#stage{min-height:0;height:320px}#panel{grid-column:1}#panel{border-left:0;border-top:1px solid var(--line)}
   #views{flex-wrap:nowrap;overflow-x:auto;left:0;right:0;bottom:0;padding:8px 10px;scrollbar-width:none}#views>*{flex:none}
   /* keep the main sliders next to the canal, so both are on screen */
-  #panel>*{order:2}#panel>.main{order:0}#panel>#status,#panel>#bar{order:1}}
+  #panel>*{order:2}#panel>.main{order:0}#panel>#status,#panel>#bar,#panel>#bar-note{order:1}}
 </style></head><body>
 <div id="app">
   <div id="stage">
@@ -91,7 +92,8 @@ hr{border:0;border-top:1px solid var(--line);margin:1px 0;width:100%}
   </div>
   <div id="panel">
     <p id="status" role="status"><span id="status-text"></span></p>
-    <div id="bar" role="img" aria-label="Capacity as a share of design"><i></i><b></b></div>
+    <div id="bar" role="img" aria-label="Water level between the bed and the bank top"><i></i><b></b></div>
+    <p class="note" id="bar-note">Water level. The mark is the design level and the right end is the bank top.</p>
     <dl>
       <div><dt>Capacity</dt><dd><span id="r-cap"></span><small id="r-cap2"></small></dd></div>
       <div><dt>Velocity</dt><dd><span id="r-v"></span><span id="r-v-none" hidden>n/a</span><small id="r-v2"></small></dd></div>
@@ -102,7 +104,6 @@ hr{border:0;border-top:1px solid var(--line);margin:1px 0;width:100%}
     <label class="s main" id="silt-row"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
     <label class="s main"><span>Water released</span><span id="q-v"></span><input type="range" id="q" min="10" max="150" step="1"></label>
     <label class="s main" id="n-row" hidden><span>Roughness n, weeds</span><span id="n-v"></span><small id="n-range"></small><input type="number" id="n" min="0.01" max="0.15" step="0.001"><small id="n-is"></small></label>
-    <label class="s main" id="nInc-row"><span>Extra roughness, weeds</span><span id="nInc-v"></span><input type="range" id="nInc" min="0" max="60" step="1"></label>
     <hr>
     <div class="row"><button id="float">Drop a float</button><button id="reset">Reset</button></div>
     <p class="note" id="float-out">Times a float between two poles 10 m apart, as in a field velocity test.</p>

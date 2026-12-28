@@ -70,3 +70,22 @@ export function makeModel(c) {
 
   return { half, props, discharge, normalDepth, state, siltVolumePerKm };
 }
+
+// Water released at which the clean canal is full to the bank top, as % of the design discharge.
+export const bankFullPct = (model, c) => 100 * model.discharge(c.D + c.freeboard, 0, c.n) / c.Q;
+
+// What the panel says about the water released. It follows the water level first, then the speed and the capacity.
+// s: result of state(). Levels: ok (inside the design section), high (in the freeboard), warn, bad (over the bank).
+export function flowStatus(s, c, lowCapacity) {
+  const cure = s.silt ? 'Remove silt' : s.n > c.n ? 'Clear the weeds' : 'Raise the bank';
+  if (s.overtopping) return ['bad', `Water is over the bank. ${cure} or release less water.`];
+  const slow = s.v0ratio !== null && s.v0ratio < 0.9, fast = s.v0ratio !== null && s.v0ratio > 1.1;
+  const speed = slow ? 'slower than Kennedy’s critical velocity, so more silt will settle.'
+    : fast ? 'faster than Kennedy’s critical velocity, so the bed tends to scour.' : '';
+  const also = speed && ` It is also ${speed}`;
+  if (s.freeboardLeft < 0.5 * c.freeboard) return ['warn', `Water is above the design level. Less than half the freeboard is left.${also}`];
+  if (s.wl > c.D + 0.01) return ['high', `Water is above the design level and is using the freeboard.${also}`];     // 1 cm: rounding of the design depth
+  if (speed) return ['warn', speed[0].toUpperCase() + speed.slice(1)];
+  if (s.capacityPct < lowCapacity) return ['warn', `Capacity is below ${lowCapacity}% of design.`];
+  return ['ok', 'The canal carries this flow inside its design section.'];
+}

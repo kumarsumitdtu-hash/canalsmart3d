@@ -1,6 +1,6 @@
 // Controls and readouts beside the 3D view: sliders, roughness and the float test.
 import { animate, hover, press, springValue, stagger } from 'framer-motion/dom';
-import { weedsFor } from './hydro.js';
+import { bankFullPct, flowStatus, weedsFor } from './hydro.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'canalsmart-live';
@@ -23,34 +23,38 @@ function rolling(el, write) {
 
 export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   const maxSilt = Math.floor(C.D * 70);              // cm, 70 % of design depth
-  const s = { silt: C.silt0 || 0, nInc: 0, n: null, q: 100 };
+  const s = { silt: C.silt0 || 0, n: null, q: 100 };
   // keep the water released when a new design is loaded
   try { const old = JSON.parse(sessionStorage.getItem(KEY)); if (old && old.q !== undefined) s.q = old.q; } catch { /* storage blocked */ }
   let st = null, dirty = true;
 
   $('silt').max = maxSilt;
+  // The slider runs a little past the bank top, so that an overflow can be seen.
+  const maxQ = Math.max(150, 5 * Math.ceil(1.08 * bankFullPct(model, C) / 5));
+  $('q').max = maxQ; s.q = Math.min(s.q, maxQ);
   const bind = (id) => $(id).addEventListener('input', (e) => { s[id] = +e.target.value; dirty = true; });
-  bind('silt'); bind('nInc'); bind('q');
-  // Unlined canals: the user's own n, and IS 7112 says what it means. Lined canals keep a plain percentage.
+  bind('silt'); bind('q');
+  // Unlined canals: the user's own n, and IS 7112 says what it means. IS 10430 gives no n for weeds in a lined canal, so there is no field.
   const nDesign = +C.n.toFixed(4);
-  $('n-row').hidden = !C.weeds; $('nInc-row').hidden = !!C.weeds;
+  $('n-row').hidden = !C.weeds;
   if (C.weeds) $('n-range').textContent = C.weeds.hint;
   $('n').addEventListener('change', (e) => {          // when the value is finished, not at every key
     const n = Math.min(0.15, Math.max(0.01, +e.target.value));
     s.n = !e.target.value || n === nDesign ? null : n; e.target.value = s.n || nDesign; dirty = true;
   });
 
-  // Capacity bar: field green at design, silt ochre at the warning limit, brick red well below it.
-  const HUES = [[181, 56, 42], [184, 116, 46], [92, 138, 58]];
-  let barAt = 100;
+  // Water level bar: bed at the left end, bank top at the right end, mark at the design level. Coloured like the message.
+  const HUES = { ok: [92, 138, 58], high: [214, 170, 40], warn: [184, 116, 46], bad: [181, 56, 42] };
+  const bank = C.D + C.freeboard;
+  let barAt = null, hue = HUES.ok;
+  $('bar').lastElementChild.style.left = `${100 * C.D / bank}%`;
   function drawBar(dt) {
-    barAt += (st.capacityPct - barAt) * (1 - Math.exp(-dt * 8));
-    const p = Math.max(0, Math.min(1, barAt / 100)), lim = LOW_CAPACITY / 100;
-    const [a, b, t] = p >= lim ? [HUES[1], HUES[2], (p - lim) / (1 - lim)] : [HUES[0], HUES[1], Math.max(0, 1 - (lim - p) / 0.4)];
+    const k = still || barAt === null ? 1 : 1 - Math.exp(-dt * 8), to = Math.min(1, st.wl / bank), want = HUES[$('status').dataset.level];
+    barAt = barAt === null ? to : barAt + (to - barAt) * k;
+    hue = hue.map((v, i) => v + (want[i] - v) * k);
     const fill = $('bar').firstElementChild;
-    fill.style.transform = `scaleX(${p.toFixed(4)})`;
-    fill.style.background = `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join()})`;
-    $('bar').lastElementChild.style.left = `${LOW_CAPACITY}%`;
+    fill.style.transform = `scaleX(${barAt.toFixed(4)})`;
+    fill.style.background = `rgb(${hue.map(Math.round).join()})`;
   }
 
   const show = {
@@ -59,7 +63,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     vol: rolling($('r-vol'), (v) => `${Math.round(v).toLocaleString('en-IN')} m³/km`), cost: rolling($('r-vol2'), (v) => `₹${(v / 1e5).toFixed(2)} lakh per km`),
   };
 
-  $('reset').addEventListener('click', () => { Object.assign(s, { silt: 0, nInc: 0, n: null, q: 100 }); dirty = true; });
+  $('reset').addEventListener('click', () => { Object.assign(s, { silt: 0, n: null, q: 100 }); dirty = true; });
   $('float').addEventListener('click', dropFloat);
   $('field').addEventListener('change', (e) => setField(e.target.checked));
   $('cut').addEventListener('change', (e) => setCutaway(e.target.checked));
@@ -85,15 +89,15 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   }
 
   function refresh() {
-    st = { ...model.state(s.silt / 100, s.nInc, C.Q * s.q / 100, s.n), share: s.q / 100 };
+    st = { ...model.state(s.silt / 100, 0, C.Q * s.q / 100, s.n), share: s.q / 100 };
     dirty = false;
-    for (const k of ['silt', 'nInc', 'q']) if (+$(k).value !== s[k]) $(k).value = s[k];
+    for (const k of ['silt', 'q']) if (+$(k).value !== s[k]) $(k).value = s[k];
     $('silt-v').textContent = `${s.silt.toFixed(0)} cm`;
-    $('nInc-v').textContent = $('n-v').textContent = `n = ${st.n.toFixed(4)}`;
+    $('n-v').textContent = `n = ${st.n.toFixed(4)}`;
     if (document.activeElement !== $('n')) $('n').value = s.n || nDesign;
     $('n-is').textContent = s.n ? weedsFor(s.n, C.weeds) : '';
     $('q-v').textContent = `${st.Q.toFixed(st.Q < 10 ? 2 : 1)} cumecs`;
-    const open = Number.isFinite(st.wl);
+    const open = !st.overtopping;                        // over the bank, the section no longer gives the velocity
     show.cap(st.capacity); show.cap2(st.capacityPct);
     if (open) show.v(st.V);
     $('r-v').hidden = !open; $('r-v-none').hidden = open;
@@ -103,12 +107,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     const vol = model.siltVolumePerKm(s.silt / 100);
     show.vol(vol); show.cost(vol * SILT_PRICE);
 
-    let level = 'ok', text = 'The canal carries this flow inside its design section.';
-    if (st.overtopping) { level = 'bad'; text = `Water is over the bank. ${s.silt ? 'Remove silt' : s.n > C.n || s.nInc ? 'Clear the weeds' : 'Raise the bank'} or release less water.`; }
-    else if (st.freeboardLeft < 0.5 * C.freeboard) { level = 'warn'; text = 'Less than half the design freeboard is left.'; }
-    else if (st.v0ratio !== null && st.v0ratio < 0.9) { level = 'warn'; text = 'Slower than Kennedy’s critical velocity, so more silt will settle.'; }
-    else if (st.v0ratio !== null && st.v0ratio > 1.1) { level = 'warn'; text = 'Faster than Kennedy’s critical velocity, so the bed tends to scour.'; }
-    else if (st.capacityPct < LOW_CAPACITY) { level = 'warn'; text = `Capacity is below ${LOW_CAPACITY}% of design.`; }
+    const [level, text] = flowStatus(st, C, LOW_CAPACITY);
     if ($('status-text').textContent !== text) {
       $('status-text').textContent = text;
       if (!still) animate($('status-text'), { opacity: [0, 1], y: [8, 0] }, SPRING);
