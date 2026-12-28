@@ -141,6 +141,7 @@ pytest -q tests
 ## Limitations (viva me khud batana)
 
 - 1D uniform flow (Manning/Kutter). 3D sirf visualisation hai, CFD nahi.
+- Poori canal ka ek hi section aur bed slope maana hai, isliye bed ke dips/falls aur gate se ruka paani nahi dikhta. Karmanasa Canal (UP) ke HEC-RAS study mein dip par velocity lagbhag 0.7 se 1.85 m/s ho jaati hai (Kumari et al. 2025, Fig. 9, p. 9).
 - Silt layer poore bed pe barabar maana gaya hai.
 - Silting ke baad capacity Manning se nikali hai, n ko design se calibrate karke.
 - IS code check sirf cross-section ka hai. Structures, bank stability, under-drainage aur lining ki motai shamil nahi.

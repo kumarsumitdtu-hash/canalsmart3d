@@ -691,4 +691,9 @@ section). See `tests/test_hydraulics.py`.
 
 **Limits of this model**: 1D uniform flow, uniform silt layer, no CFD. Unsteady flow appears only in the 3D
 gate wave. The code checks cover the cross-section only. They do not cover structures, bank stability, or under-drainage. IS 10430 does not cover rectangular sections.
+
+**One velocity for the whole canal**: the app uses the same section and bed slope all along. It does not show dips or
+falls in the bed, or water held back by gates. Near a dip the real water can be much faster. In a published HEC-RAS
+study of the Left Karmanasa Canal, Uttar Pradesh, the velocity rises from about 0.7 m/s to about 1.85 m/s at a dip in
+the bed ([Kumari and others, 2025](https://doi.org/10.47884/jweam.v6i3pp01-13), Fig. 9, p. 9, read from the graph).
 """)
