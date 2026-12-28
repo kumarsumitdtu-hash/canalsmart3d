@@ -59,7 +59,7 @@ function quads(planes) {                              // unit quads standing on 
   return g;
 }
 
-// list: { x, y, z, size (height in m), kind (0 to 2), tint }
+// list: { x, y, z, size (height in m), wide (against the scan), lean, kind (0 to 2), tint }
 const KIND = [{ half: 2.647, high: 4.53 }, { half: 3.634, high: 4.53 }, { half: 4.798, high: 5.0 }];
 export function makeTrees(list, done) {
   const group = new THREE.Group();
@@ -97,9 +97,10 @@ export function makeTrees(list, done) {
     const trees = new THREE.InstancedMesh(geo, mat, n), o = new THREE.Object3D(), c = new THREE.Color(), face = Math.atan2(SUN.x, SUN.z);
     list.forEach((t, i) => {
       const k = KIND[t.kind], s = t.size / k.high * k.half;
-      o.position.set(t.x, t.y - 0.05, t.z); o.scale.setScalar(s); tile[i] = t.kind;
-      o.rotation.y = 0; o.updateMatrix(); c.setRGB(...t.tint); for (const m of [trees, flat]) { m.setMatrixAt(i, o.matrix); m.setColorAt(i, c); }
-      o.rotation.y = face; o.updateMatrix(); shade.setMatrixAt(i, o.matrix);
+      o.position.set(t.x, t.y - 0.05, t.z); o.scale.set(s * t.wide, s, s * t.wide); tile[i] = t.kind;
+      const bend = (m) => { m.elements[4] += t.lean * s; m.elements[6] += t.lean * 0.6 * s; return m; };      // no trunk is quite upright
+      o.rotation.y = 0; o.updateMatrix(); bend(o.matrix); c.setRGB(...t.tint); for (const m of [trees, flat]) { m.setMatrixAt(i, o.matrix); m.setColorAt(i, c); }
+      o.rotation.y = face; o.updateMatrix(); bend(o.matrix); shade.setMatrixAt(i, o.matrix);
     });
     for (const m of [trees, flat, shade]) {
       m.geometry.setAttribute('kind', new THREE.InstancedBufferAttribute(tile, 1)); m.frustumCulled = false; m.raycast = quiet; group.add(m);

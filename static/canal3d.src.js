@@ -247,8 +247,8 @@ function photo(name, mats, repeat, ns = 1) {
 // Land seen at any distance: the photo is laid twice at different sizes and angles so that it does not read
 // as tiles, broad patches vary it, and the canal sides are dark and shiny where the water has wetted them.
 const wet = { value: 0 };                              // height of the water surface
-function ground(m, { sides = false, plots = false } = {}) {
-  m.customProgramCacheKey = () => `ground${sides}${plots}`;
+function ground(m, { sides = false, plots = false, turf = false, road = false } = {}) {
+  m.customProgramCacheKey = () => `ground${sides}${plots}${turf}${road}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWet = wet;
     sh.vertexShader = 'varying vec3 vLand;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = (modelMatrix * vec4(position, 1.0)).xyz;');
@@ -262,6 +262,19 @@ function ground(m, { sides = false, plots = false } = {}) {
       diffuseColor *= mix(one, two, ${sides ? '0.0' : 'smoothstep(0.35, 0.65, pn(at * 0.35))'});
       float broad = 0.6 * pn(at * 0.045) + 0.4 * pn(at * 0.19);
       diffuseColor.rgb *= mix(vec3(0.72, 0.74, 0.74), vec3(1.16, 1.04, 1.0), broad);
+      ${turf ? `{                                                                                  // worn, dusty and dry patches, none alike
+        float worn = smoothstep(0.60, 0.78, 0.65 * pn(at * 0.13 + 17.0) + 0.35 * pn(at * 0.9)), dry = smoothstep(0.45, 0.8, 0.6 * pn(at * 0.07 + 40.0) + 0.4 * pn(at * 0.33));
+        float tone = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+        diffuseColor.rgb = mix(diffuseColor.rgb, tone * vec3(1.55, 1.28, 0.62), 0.55 * dry);
+        diffuseColor.rgb = mix(diffuseColor.rgb, (0.6 + 1.6 * tone) * vec3(0.36, 0.27, 0.17), 0.75 * worn);
+      }` : ''}
+      ${road ? `{                                                                                  // wheel tracks that wander, damp patches, grass creeping in from outside
+        float wander = 0.35 * (pn(vec2(vLand.x * 0.11, sign(vLand.z) * 5.0)) - 0.5), across = abs(vLand.z) - ${((C.road[0] + C.road[1]) / 2).toFixed(2)} + wander;
+        float track = exp(-pow((abs(across) - 0.75) / 0.24, 2.0)) * (0.5 + 0.6 * pn(vLand.xz * vec2(0.25, 0.8)));
+        diffuseColor.rgb *= 1.0 - 0.26 * track; diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.58), smoothstep(0.62, 0.80, pn(vLand.xz * vec2(0.16, 0.45) + 3.0)));
+        float edge = abs(vLand.z) - ${C.road[1].toFixed(2)} + 1.1 * pn(vec2(vLand.x * 0.30, 8.0 + sign(vLand.z))) + 0.45 * pn(vLand.xz * 2.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.19, 0.05) * (0.7 + 0.7 * pn(vLand.xz * 6.0)), 0.85 * smoothstep(0.35, 0.75, edge));
+      }` : ''}
       ${plots ? `{                                                                                 // farmed plots with earth bunds
         vec2 g = vLand.xz / vec2(62.0, 41.0); g.x += 0.5 * mod(floor(g.y), 2.0); vec2 id = floor(g), e = abs(fract(g) - 0.5) * vec2(62.0, 41.0);
         float kind = ph(id + 3.7), tone = ph(id * 1.7 + 9.1), grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
@@ -282,7 +295,7 @@ function ground(m, { sides = false, plots = false } = {}) {
   ${sides ? 'reflectedLight.indirectDiffuse *= 2.4;          // light that comes back from the water and the other bank' : ''}`);
   };
 }
-ground(M.grass); ground(M.soil, { sides: true }); ground(M.concrete, { sides: true }); ground(M.strata);
+ground(M.grass, { turf: true }); ground(M.road, { road: true }); ground(M.soil, { sides: true }); ground(M.concrete, { sides: true }); ground(M.strata);
 const add = (g, m, recv = true, cast = true) => { const o = new THREE.Mesh(g, m); o.receiveShadow = recv; o.castShadow = cast; scene.add(o); return o; };
 
 const model = makeModel(C);
@@ -307,7 +320,7 @@ for (const sg of [-1, 1]) {
 {
   const fm = M.grass.clone();
   fm.map = M.grass.map.clone(); fm.normalMap = M.grass.normalMap.clone();
-  ground(fm, { plots: true });
+  ground(fm, { plots: true, turf: true });
   const FW = 4000, FL = 4000;
   fm.map.repeat.set(FL / 6, FW / 6); fm.normalMap.repeat.set(FL / 6, FW / 6);
   photo('grass', [M.grass, fm], 1.6, 1.2);
@@ -327,10 +340,13 @@ photo('soil', [M.soil], 1.3, 1.1); photo('earth', [M.strata], 0.7, 1.2);
 photo('road', [M.road], 1.5, 1.2);
 if (LINING) photo(C.lining, [M.concrete], LINING.repeat, LINING.ns);
 const wind = { value: 0 };
-// Trees along the canal and on the field bunds, grass and weeds on the banks. The order is fixed, so every visit looks the same.
+// Trees along the canal and on the field bunds, grass and weeds on the banks. 
+// They stand differently on every visit, and stay put while the visit lasts.
 const plants = new THREE.Group(); scene.add(plants);
 {
-  let seed = 7;
+  let seed = 1 + Math.floor(Math.random() * 1e6);
+  try { seed = +(sessionStorage.getItem('canalsmart-land') || seed); sessionStorage.setItem('canalsmart-land', seed); } catch { /* storage blocked */ }
+  const patch = seed % 89, spots = (s, lat, size) => fbm(s / size + patch, (lat + 500) / size, 997, 5, 3);       // 0 to 1, in patches of this size (m)
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const oy = C.outer.y, oz = C.outer.z, toe = oy[oz.findIndex((z, j) => oz.slice(j).every((v) => Math.abs(v - C.ground) < 0.01))] ?? oy[0];
   const landAt = (lat) => {                            // land level outside the road
@@ -339,29 +355,36 @@ const plants = new THREE.Group(); scene.add(plants);
   };
   const trees = [], tree = (s, lat, size) => {
     const [x, y, z] = world(s, lat, landAt(Math.abs(lat))), k = 0.85 + 0.35 * rnd();
-    trees.push({ x, y, z, size, kind: rnd() < 0.45 ? 0 : rnd() < 0.72 ? 1 : 2, tint: [k * (1.2 + 0.2 * rnd()), k * 1.22, k] });
+    trees.push({ x, y, z, size, wide: 0.8 + 0.5 * rnd(), lean: 0.22 * (rnd() - 0.5), kind: rnd() < 0.45 ? 0 : rnd() < 0.72 ? 1 : 2, tint: [k * (1.2 + 0.2 * rnd()), k * 1.22, k] });
   };
-  // The near side stays open where the opening view looks across it.
-  for (const sg of [-1, 1]) for (let s = sg > 0 ? 7 : L0 * 1.5; s < 1300; s += 6 + 9 * rnd() + s * 0.012) tree(s, sg * (Math.max(toe, C.road[1] + 2.5) + 1.5 + 5 * rnd()), 7 + 5.5 * rnd());
+  // Clumps, lone trees, saplings and gaps. The near side stays open where the opening view looks across it.
+  const first = Math.max(toe, C.road[1] + 2.5) + 1.2, age = () => 3.2 + 10.5 * Math.pow(rnd(), 1.25);
+  for (const sg of [-1, 1]) for (let s = (sg > 0 ? 5 : L0 * 1.5) + 6 * rnd(); s < 1300;) {
+    const crowd = rnd() < 0.36 ? 2 + (rnd() * 3 | 0) : 1;
+    for (let i = 0; i < crowd; i++) tree(s + (i ? 7 * rnd() - 2 : 0), sg * (first + 9 * Math.pow(rnd(), 1.5) + (i ? 3 * rnd() : 0)), age());
+    s += 5 + 12 * rnd() + s * 0.012 + (rnd() < 0.2 ? 14 + 26 * rnd() : 0);
+  }
   for (let i = 0; i < 320; i++) {
     const side = rnd() < 0.5 ? -1 : 1, away = C.far + 25 + 900 * Math.pow(rnd(), 1.6), s = side < 0 && away < 260 ? 260 + 900 * rnd() : -120 + 1500 * rnd();
-    tree(s, side * (Math.round(away / 41) * 41 + 3 * rnd()), 6 + 6 * rnd());
+    const lat = rnd() < 0.6 ? Math.round(away / 41) * 41 + 3 * rnd() : away;      // on a bund, or alone in a field
+    tree(s, side * lat, age() + 1.5);
   }
   plants.add(makeTrees(trees, redrawShadows));
   const tufts = [], tuft = (s, lat, z, size, kind) => {
-    const p = world(s, lat, z), dry = rnd() < 0.14, k = 0.75 + 0.5 * rnd();
+    const p = world(s, lat, z), dry = rnd() < 0.5 * clamp01((spots(s + 300, lat, 11) - 0.42) * 4), k = 0.75 + 0.5 * rnd();
     tufts.push({ x: p[0], y: p[1], z: p[2], size, kind, tall: 0.8 + 0.6 * rnd(), turn: rnd() * Math.PI, tint: dry ? [2.0 * k, 1.75 * k, 0.95 * k] : [1.45 * k, 1.62 * k, 0.74 * k] });
   };
   const outside = Math.min(oy[oy.length - 1], toe + 16);
-  for (let i = 0; i < 11000; i++) {
-    const lat = oy[0] + rnd() * (outside - oy[0]), r = rnd();
-    tuft(0.25 + 150 * Math.pow(rnd(), 1.8), (rnd() < 0.5 ? -1 : 1) * lat, landAt(lat), 0.22 + 0.26 * rnd(), r < 0.30 ? 0 : r < 0.55 ? 1 : r < 0.78 ? 2 : r < 0.84 ? 3 : r < 0.9 ? 4 : 5);
+  for (let i = 0, tries = 0; i < 11000 && tries < 60000; tries++) {
+    const lat = oy[0] + rnd() * (outside - oy[0]), sg = rnd() < 0.5 ? -1 : 1, s = 0.25 + 150 * Math.pow(rnd(), 1.8), thick = spots(s, sg * lat, 5), r = rnd();
+    if (rnd() > Math.pow(clamp01((thick - 0.28) * 2.4), 1.4)) continue;          // thick here, thin there
+    tuft(s, sg * lat, landAt(lat), (0.16 + 0.22 * rnd()) * (0.7 + 0.9 * thick), r < 0.30 ? 0 : r < 0.55 ? 1 : r < 0.76 ? 2 : r < 0.84 ? 3 : r < 0.92 ? 4 : 5); i++;
   }
   for (let i = 0; i < 260; i++) {                      // weeds at the foot of the bank
-    const lat = toe - 1 + 4 * rnd(); tuft(0.6 + 170 * rnd(), (rnd() < 0.5 ? -1 : 1) * lat, landAt(lat), 0.5 + 0.6 * rnd(), rnd() < 0.5 ? 6 : 7);
+    const lat = toe - 1.5 + 9 * Math.pow(rnd(), 2); tuft(0.6 + 170 * rnd(), (rnd() < 0.5 ? -1 : 1) * lat, landAt(lat), 0.3 + 0.9 * rnd(), rnd() < 0.5 ? 6 : 7);
   }
   for (let i = 0; i < 1200; i++) {                     // outer verge of the service road; the canal's own sides stay bare
-    tuft(0.2 + 150 * Math.pow(rnd(), 1.8), (rnd() < 0.5 ? -1 : 1) * (C.road[1] - 0.35 * rnd()), BANK, 0.12 + 0.2 * rnd(), [0, 1, 2, 5][rnd() * 4 | 0]);
+    tuft(0.2 + 150 * Math.pow(rnd(), 1.8), (rnd() < 0.5 ? -1 : 1) * (C.road[1] - 0.9 * Math.pow(rnd(), 2)), BANK, 0.08 + 0.26 * Math.pow(rnd(), 1.5), [0, 1, 2, 5][rnd() * 4 | 0]);
   }
   plants.add(makeTufts(tufts, wind));
 }
