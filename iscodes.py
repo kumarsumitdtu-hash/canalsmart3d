@@ -224,9 +224,26 @@ def check_silt(d_mm: float) -> Check:
                  "Garg Table 4.6, art. 4.7.4.2", status, note)
 
 
+def check_cvr(m: float) -> Check:
+    """Which silt the user's critical velocity ratio stands for, and whether Garg recommends such a value."""
+    table = h.CVR_TABLE
+    lo, hi = table[0][1], table[-1][1]
+    name, near = min(table, key=lambda row: abs(m - row[1]))
+    status, note = PASS, "The range is Garg's recommended values. No IS code gives a limit on m."
+    if m < lo - 1e-9 or m > hi + 1e-9:
+        kind = "Finer" if m < lo else "Coarser"
+        name, status = f"{kind} than the table", CHECK
+        note = f"{kind} than any silt in Garg Table 4.2. Use this value only if it was measured on a stable canal nearby."
+    elif abs(m - near) > 1e-9:
+        name = f"Nearest: {name[0].lower()}{name[1:]}"
+    return Check("Silt type", f"{name}, m = {m:g}", f"{lo:g} to {hi:g}", "Garg Table 4.2", status, note)
+
+
 def check_unlined(des: h.Design, freeboard: float, position: str = CUTTING, n_kutter: float | None = None,
                   soil: str = ALLUVIAL, d_mm: float | None = None):
     out = [check_silt(d_mm)] if d_mm is not None else []
+    if des.method == "Kennedy":
+        out.append(check_cvr(des.extra["m"]))
     out += [_freeboard(des.Q, freeboard, False), check_slope(des.section.params["z"], soil, position, False)]
     if des.method == "Lacey":
         A, P, R, _ = des.section.props(des.D)

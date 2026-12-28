@@ -16,9 +16,9 @@ LINED = dict(surface=dz.LINED, Q=50.0, inv=5000, lining=LINING, bank_soil=SOIL, 
 
 
 def test_garg_4_6_4_7_4_9():
-    d = dz.solve(dict(UNLINED, method=dz.BY_SLOPE, inv=4000, cvr=dz.CVR_LABEL[1.1])).des
+    d = dz.solve(dict(UNLINED, method=dz.BY_SLOPE, inv=4000, m=1.1)).des
     assert d.D == pytest.approx(2.70, rel=0.03)
-    d = dz.solve(dict(UNLINED, method=dz.BY_RATIO, Q=40.0, ratio=2.5, cvr=dz.CVR_LABEL[1.0])).des
+    d = dz.solve(dict(UNLINED, method=dz.BY_RATIO, Q=40.0, ratio=2.5, m=1.0)).des
     assert (d.D, d.B) == (pytest.approx(3.34, rel=0.01), pytest.approx(8.35, rel=0.01))
     d = dz.solve(dict(UNLINED, method=dz.BY_SOIL, d_mm=(1.1 / 1.76) ** 2)).des
     assert d.V == pytest.approx(0.869, rel=0.01)
@@ -43,7 +43,7 @@ def test_empty_values_are_named_not_guessed():
 
 @pytest.mark.parametrize("i, say", [
     (dict(surface=dz.RCC, Q=500.0, inv=20000, B_rect=0.5, n=0.015), "too narrow"),
-    (dict(UNLINED, method=dz.BY_RATIO, Q=500.0, ratio=0.5, cvr=dz.CVR_LABEL[1.0]), "beyond what this app draws"),
+    (dict(UNLINED, method=dz.BY_RATIO, Q=500.0, ratio=0.5, m=1.0), "beyond what this app draws"),
     (dict(surface=dz.UNLINED, method=dz.BY_SOIL, Q=0.5, d_mm=0.065, z=3.0), "steeper side slope")])
 def test_impossible_inputs_are_explained(i, say):
     with pytest.raises(ValueError, match=say):
@@ -75,7 +75,7 @@ def test_each_kind_of_canal_gets_its_own_codes():
 
 @pytest.mark.parametrize("inv, why", [(2500, "too steep"), (4500, "almost a triangle"), (20000, "too flat")])
 def test_kennedy_slope_without_a_trapezoid_is_refused_with_slopes_that_work(inv, why):
-    i = dict(surface=dz.UNLINED, method=dz.BY_SLOPE, Q=12.0, cvr=dz.CVR_LABEL[0.7], n=0.0225, z=1.5)
+    i = dict(surface=dz.UNLINED, method=dz.BY_SLOPE, Q=12.0, m=0.7, n=0.0225, z=1.5)
     with pytest.raises(ValueError, match=why) as e:
         dz.solve(dict(i, inv=inv))
     for ok in re.findall(r"1 in (\d+) \((?:steepest|flattest)", str(e.value)):
@@ -84,7 +84,7 @@ def test_kennedy_slope_without_a_trapezoid_is_refused_with_slopes_that_work(inv,
 
 
 @pytest.mark.parametrize("Q", [0.5, 12, 200])
-@pytest.mark.parametrize("m", dz.CVR.values())
+@pytest.mark.parametrize("m", [0.3, 0.7, 1.0, 1.1, 1.2, 1.3, 2.0])
 @pytest.mark.parametrize("z", [0.0, 0.5, 1.5, 3.0])
 def test_kennedy_given_slope_meets_both_velocities_or_gives_no_design(Q, m, z):
     for inv in (500, 1000, 2500, 5000, 10000, 20000):

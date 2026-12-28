@@ -37,12 +37,12 @@ st.html(anim.header())
 # Garg's solved examples: the inputs to load, and the printed answers to compare with.
 EXAMPLES = {
     "Ex 4.6": dict(
-        inputs=dict(surface=dz.UNLINED, method=dz.BY_SLOPE, Q=50.0, cvr=dz.CVR_LABEL[1.1], n=0.023, z=0.5, inv=4000),
+        inputs=dict(surface=dz.UNLINED, method=dz.BY_SLOPE, Q=50.0, m=1.1, n=0.023, z=0.5, inv=4000),
         book={"Depth D (m)": 2.70, "Bed width B (m)": 14.14},
         note="The book's last step uses D = 2.8 m in place of 2.7 m. With 2.7 m its bed width is 14.86 m. "
              "The app iterates further, to D = 2.66 m, which needs 15.30 m."),
     "Ex 4.7": dict(
-        inputs=dict(surface=dz.UNLINED, method=dz.BY_RATIO, Q=40.0, cvr=dz.CVR_LABEL[1.0], n=0.023, z=0.5, ratio=2.5),
+        inputs=dict(surface=dz.UNLINED, method=dz.BY_RATIO, Q=40.0, m=1.0, n=0.023, z=0.5, ratio=2.5),
         book={"Depth D (m)": 3.34, "Bed width B (m)": 8.35, "Bed slope, 1 in": 3700}, note=""),
     "Ex 4.9": dict(
         inputs=dict(surface=dz.UNLINED, method=dz.BY_SOIL, Q=50.0, d_mm=(1.1 / 1.76) ** 2, z=0.5),
@@ -144,7 +144,9 @@ def input_form():
         if v.get("d_mm"):
             st.caption(f"Silt factor f = 1.76 √d = {h.silt_factor(v['d_mm']):.2f}")
         if v.get("method") in (dz.BY_SLOPE, dz.BY_RATIO):
-            v["cvr"] = choose("Silt type", list(dz.CVR), "cvr", help="Sets the critical velocity ratio m, Garg Table 4.2")
+            v["m"] = number("Critical velocity ratio m", "m", 0.3, 2.0, 0.05, format="%g", placeholder="Enter value",
+                            help="Depends on the silt: m is 1 for Kennedy's standard silt, less for finer silt and more for "
+                                 "coarser. The IS code check names the silt type.")
         if surface == dz.LINED:
             v["lining"] = choose("Lining material", list(iscodes.LININGS), "lining")
             v["thickness"] = number("Lining thickness (mm)", "thickness", 10.0, 500.0, 5.0, format="%g",

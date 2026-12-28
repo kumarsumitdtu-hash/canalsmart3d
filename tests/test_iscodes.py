@@ -89,7 +89,7 @@ def test_regime_fitted_sections_are_consistent(region, Q):
 
 def test_every_check_names_its_clause():
     for k in c.check_unlined(h.kennedy_given_slope(50, 1 / 4000, 1.1, 0.023, 1.0), 0.75, n_kutter=0.023):
-        assert k.clause.startswith("IS 7112 ")
+        assert k.clause.startswith("IS 7112 ") or (k.item, k.clause) == ("Silt type", "Garg Table 4.2")
 
 
 @pytest.mark.parametrize("table, lined", [(c.UNLINED_SLOPES, False), (c.LINED_SLOPES, True)])
@@ -146,3 +146,11 @@ def test_only_a_lacey_design_is_judged_by_silt_size():
     d = h.lacey(25, h.silt_factor(0.16), 1.0)
     assert "Silt type" in [k.item for k in c.check_unlined(d, 0.75, d_mm=0.16)]
     assert "Silt type" not in [k.item for k in c.check_unlined(d, 0.75)]
+
+
+@pytest.mark.parametrize("m, says, want", [
+    (0.5, "Finer than the table", c.CHECK), (0.7, "Silt of river Indus", c.PASS), (0.95, "Nearest: light sandy silt (North", c.PASS),
+    (1.1, "Light sandy silt, a little coarser", c.PASS), (1.3, "Debris of hard soil", c.PASS), (1.5, "Coarser than the table", c.CHECK)])
+def test_critical_velocity_ratio_names_the_silt(m, says, want):
+    k = c.check_cvr(m)
+    assert k.value.startswith(says) and k.status == want
