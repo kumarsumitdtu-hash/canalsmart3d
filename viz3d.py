@@ -1,6 +1,6 @@
 """Presentation-quality 3D view of a canal reach (Plotly).
 
-Builds a curved canal reach with natural ground, embankments with a service
+Builds a canal reach with natural ground, embankments with a service
 road, lining joints, a silt layer, a rippled water surface and a cut-away
 front face that shows the cross-section. Vertical scale is exaggerated so the
 section reads clearly; the caption says so.
@@ -31,7 +31,7 @@ def _noise(a, b, seed=1.0):
 
 
 class _Reach:
-    """Curved centreline; maps (chainage s, lateral offset y) to plan x, y."""
+    """Centreline, straight when amp is 0; maps (chainage s, lateral offset y) to plan x, y."""
 
     def __init__(self, length, amp):
         self.L, self.amp = length, amp
@@ -90,7 +90,7 @@ def _face(reach, lat, ztop, zbot, ve, color, opacity=1.0, name=""):
                      lighting=dict(ambient=0.9, diffuse=0.3), hoverinfo="skip", name=name)
 
 
-def canal_3d(des: h.Design, silt=0.0, wl=None, freeboard=0.5, lined=False, curved=True,
+def canal_3d(des: h.Design, silt=0.0, wl=None, freeboard=0.5, lined=False, curved=False,
              show_axes=False, ve=2.0, length=None, slow=False):
     wl = des.D if wl is None else wl
     width = 2 * des.section.half_width(des.D + freeboard)

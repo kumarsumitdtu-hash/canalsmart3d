@@ -325,6 +325,10 @@ for (const sg of [-1, 1]) {
     pl.position.set(FL / 2, C.ground * VE - 0.04, sg * (AMP + C.far - 6 + FW / 2));
     pl.receiveShadow = true; pl.userData.part = 'ground'; scene.add(pl);
   }
+  // Past the end of the reach, where all is haze: closes the gap between the fields that a straight
+  // canal looks along. It lies at bed level and runs under the fields, so no sky shows between them.
+  const end = new THREE.Mesh(new THREE.PlaneGeometry(FL - L, FW), new THREE.MeshBasicMaterial({ color: 0xc9d5dd }));
+  end.rotation.x = -Math.PI / 2; end.position.set((FL + L) / 2, -0.05, 0); scene.add(end);
 }
 photo('soil', [M.soil], 1.3, 1.1); photo('earth', [M.strata], 0.7, 1.2);
 photo('road', [M.road], 1.5, 1.2);

@@ -27,14 +27,14 @@ def _half(des, v):
     return float(des.section.half_width(v))
 
 
-def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=True, ve=1.5, d_mm=0.32, lining=None, position=None):
+def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=False, ve=1.5, d_mm=0.32, lining=None, position=None):
     # Natural ground: at bank top in cutting, at bed level in filling, part way when the position is not known.
     ground = {iscodes.CUTTING: des.D + freeboard, iscodes.FILLING: 0.0}.get(position, 0.55 * des.D)
     P = _profile(des, freeboard, ground, levee_top=3.5, levee_slope=1.5, apron=40.0)
     width = 2 * _half(des, des.D + freeboard)
     iy, iz = P["inner"]
     oy, oz = P["outer"]
-    base = -9.0                 # deep enough that the block fills the view below the canal
+    base = -14.0                # deep enough that the block fills the view below the canal
     # full cut profile (left to right)
     fy = np.concatenate([-oy[::-1], -P["road"][::-1], iy, P["road"], oy])
     fz = np.concatenate([oz[::-1], [P["bank"]] * 2, iz, [P["bank"]] * 2, oz])
