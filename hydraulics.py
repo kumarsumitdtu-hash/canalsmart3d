@@ -180,6 +180,14 @@ class Design:
         return self.section.params.get("B", 0.0)
 
 
+class SlopeTooSteep(ValueError):
+    """No Kennedy section, because the water is faster than V0 at every depth."""
+
+
+class SlopeTooFlat(ValueError):
+    """No Kennedy section, because the water is slower than V0 at every depth."""
+
+
 def kennedy_given_slope(Q, S, m, n_kutter, z=0.5):
     """Garg Ex 4.6 procedure: slope known, find depth where Kutter V = V0."""
     def b_of(D):
@@ -194,15 +202,19 @@ def kennedy_given_slope(Q, S, m, n_kutter, z=0.5):
         P = B + 2 * D * math.sqrt(1 + z * z)
         return kutter_v(A / P, S, n_kutter) - V0
 
-    # Scan for the realistic (largest) root: f > 0 below it, f < 0 above it.
-    grid = np.linspace(0.1, 30.0, 3000)
+    # Scan for the realistic (largest) root: f > 0 below it, f < 0 above it. Deeper than d_max the sides alone would hold
+    # more than A, so no bed is left. The scan stops there: f is not a velocity difference beyond it.
+    d_max = min(30.0, (Q / (0.55 * m * z)) ** (1 / 2.64)) if z > 0 else 30.0
+    grid = np.linspace(0.1, d_max * (1 - 1e-9), 3000)
     vals = [f(D) for D in grid]
     idx = None
     for i in range(len(grid) - 1):
         if vals[i] > 0 and vals[i + 1] <= 0:
             idx = i
     if idx is None:
-        raise ValueError("No Kennedy section exists for this bed slope, because V never reaches V0. Try a steeper slope, such as 1 in 4000 or 1 in 3000, or a lower m.")
+        if vals[-1] > 0:
+            raise SlopeTooSteep("No trapezoidal Kennedy section exists: V stays above V0 at every depth.")
+        raise SlopeTooFlat("No Kennedy section exists: V never reaches V0.")
     D = _bisect(f, grid[idx], grid[idx + 1])
     B, V0, A = b_of(D)
     P = B + 2 * D * math.sqrt(1 + z * z)
@@ -217,6 +229,22 @@ def kennedy_given_slope(Q, S, m, n_kutter, z=0.5):
         f"Depth was iterated until V = V0. Result: D = {D:.2f} m, B = {B:.2f} m",
     ]
     return Design("Kennedy", sec, Q, D, S, n_man, Q / A, steps, {"V0": V0, "m": m})
+
+
+def kennedy_slope_range(Q, m, n_kutter, z, narrowest):
+    """Bed slopes 1 in (a, b) that give a Kennedy section with B/D of at least `narrowest`: a is the steepest, b the flattest."""
+    a = 1 / kennedy_given_ratio(Q, narrowest, m, n_kutter, z).S         # a flatter slope gives a wider bed
+    lo, hi = a, 40 * a
+    while hi - lo > 5:
+        mid = (lo + hi) / 2
+        try:
+            kennedy_given_slope(Q, 1 / mid, m, n_kutter, z)
+            lo = mid
+        except SlopeTooFlat:
+            hi = mid
+        except SlopeTooSteep:
+            lo = mid
+    return a, lo
 
 
 def kennedy_given_ratio(Q, ratio, m, n_kutter, z=0.5):

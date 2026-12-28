@@ -109,6 +109,28 @@ class Case:
                                      self.d_mm if self.des.method == "Lacey" else None)
 
 
+SLOPES = (500, 20000)       # bed slopes the form takes, 1 in
+NARROWEST = 0.5             # least B/D the form takes. A narrower bed is close to a triangle
+
+
+def kennedy_by_slope(Q, inv, m, n, z) -> h.Design:
+    """Kennedy design for a known bed slope. When no trapezoidal canal fits, says which slopes do."""
+    try:
+        des = h.kennedy_given_slope(Q, 1 / inv, m, n, z)
+        if des.B >= NARROWEST * des.D:
+            return des
+        why = f"The bed would be only {des.B:.2f} m wide for {des.D:.2f} m of water, which is almost a triangle."
+    except h.SlopeTooSteep:
+        why = "The slope is too steep: the water is faster than Kennedy's critical velocity at every depth."
+    except h.SlopeTooFlat:
+        why = "The slope is too flat: the water is slower than Kennedy's critical velocity at every depth."
+    a, b = h.kennedy_slope_range(Q, m, n, z, NARROWEST)
+    a, b = max(math.ceil(a / 10) * 10, SLOPES[0]), min(math.floor(b / 10) * 10, SLOPES[1])
+    advice = (f"With your other values, use a bed slope from 1 in {a} (steepest) to 1 in {b} (flattest)." if a <= b else
+              "No bed slope from 1 in 500 to 1 in 20000 suits your other values. Try a larger discharge or another silt type.")
+    raise ValueError(f"No trapezoidal canal fits a bed slope of 1 in {inv}. {why} {advice}")
+
+
 def solve(i: dict) -> Case:
     """Design the canal. Raises ValueError, in words for the user, when no section fits the inputs."""
     empty = missing(i)
@@ -129,7 +151,7 @@ def solve(i: dict) -> Case:
                                  "Try a steeper side slope such as 0.5, or a larger discharge.") from None
         else:
             m, n_k = CVR[i["cvr"]], i["n"]
-            des = (h.kennedy_given_slope(Q, 1 / i["inv"], m, n_k, z) if i["method"] == BY_SLOPE
+            des = (kennedy_by_slope(Q, i["inv"], m, n_k, z) if i["method"] == BY_SLOPE
                    else h.kennedy_given_ratio(Q, i["ratio"], m, n_k, z))
     elif surface == LINED:
         shape = i["shape"].lower()

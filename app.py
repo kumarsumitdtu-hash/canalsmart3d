@@ -139,7 +139,7 @@ def input_form():
                 v["ratio"] = number("B/D ratio", "ratio", 0.5, 15.0, 0.5, placeholder="e.g. 2.5",
                                     help="Bed width divided by water depth")
             else:
-                v["inv"] = number("Bed slope: 1 in", "inv", 500, 20000, 100, placeholder="e.g. 4000",
+                v["inv"] = number("Bed slope: 1 in", "inv", *dz.SLOPES, 100, placeholder="e.g. 4000",
                                   help="4000 means the bed falls 1 m in 4000 m")
         if v.get("d_mm"):
             st.caption(f"Silt factor f = 1.76 √d = {h.silt_factor(v['d_mm']):.2f}")

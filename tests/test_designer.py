@@ -1,5 +1,6 @@
 """User inputs to design: nothing is guessed when a value is missing, and the book examples come out right."""
 import os
+import re
 import sys
 
 import pytest
@@ -70,3 +71,27 @@ def test_each_kind_of_canal_gets_its_own_codes():
     assert codes[dz.LINED] == "IS 10430, IS 3873, IS 3872, IS 4515"
     assert codes[dz.RCC] == "IS 10430"
     assert dz.checks_for(dz.UNLINED, dz.BY_SLOPE) != dz.checks_for(dz.UNLINED, dz.BY_SOIL)
+
+
+@pytest.mark.parametrize("inv, why", [(2500, "too steep"), (4500, "almost a triangle"), (20000, "too flat")])
+def test_kennedy_slope_without_a_trapezoid_is_refused_with_slopes_that_work(inv, why):
+    i = dict(surface=dz.UNLINED, method=dz.BY_SLOPE, Q=12.0, cvr=dz.CVR_LABEL[0.7], n=0.0225, z=1.5)
+    with pytest.raises(ValueError, match=why) as e:
+        dz.solve(dict(i, inv=inv))
+    for ok in re.findall(r"1 in (\d+) \((?:steepest|flattest)", str(e.value)):
+        d = dz.solve(dict(i, inv=int(ok))).des
+        assert d.B >= dz.NARROWEST * d.D and d.V == pytest.approx(h.kennedy_v0(d.D, 0.7), rel=1e-6)
+
+
+@pytest.mark.parametrize("Q", [0.5, 12, 200])
+@pytest.mark.parametrize("m", dz.CVR.values())
+@pytest.mark.parametrize("z", [0.0, 0.5, 1.5, 3.0])
+def test_kennedy_given_slope_meets_both_velocities_or_gives_no_design(Q, m, z):
+    for inv in (500, 1000, 2500, 5000, 10000, 20000):
+        try:
+            d = dz.kennedy_by_slope(Q, inv, m, 0.0225, z)
+        except ValueError as e:
+            assert "No trapezoidal canal fits" in str(e)
+            continue
+        A, _, R, _ = d.section.props(d.D)
+        assert h.kutter_v(R, d.S, 0.0225) == pytest.approx(h.kennedy_v0(d.D, m), rel=0.02)
