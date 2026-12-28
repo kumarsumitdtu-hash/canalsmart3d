@@ -11,7 +11,7 @@ import iscodes  # noqa: E402
 
 LINING, SOIL = next(iter(iscodes.LININGS)), "Sandy loam"
 UNLINED = dict(surface=dz.UNLINED, Q=50.0, z=0.5, n=0.023)
-LINED = dict(surface=dz.LINED, Q=50.0, inv=5000, lining=LINING, bank_soil=SOIL, z=1.5, n=0.016, thickness="75 mm")
+LINED = dict(surface=dz.LINED, Q=50.0, inv=5000, lining=LINING, bank_soil=SOIL, z=1.5, n=0.016, thickness=75.0)
 
 
 def test_garg_4_6_4_7_4_9():
@@ -52,7 +52,7 @@ def test_impossible_inputs_are_explained(i, say):
 @pytest.mark.parametrize("lining", iscodes.LININGS)
 def test_usual_n_suits_the_lining(lining):
     i = dict(LINED, shape=dz.TRAPEZOIDAL, ratio=2.0, lining=lining, n=dz.usual_n(dz.LINED, lining),
-             thickness=next(iter(iscodes.thickness_options(lining, 50.0)[0])))
+             thickness=75.0)
     assert {c.item: c.status for c in dz.solve(i).checks()}["Manning's n"] == iscodes.PASS
 
 

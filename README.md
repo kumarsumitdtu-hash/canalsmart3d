@@ -10,8 +10,8 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Lined: Q, bed slope, lining material, lining ke peeche ki mitti. Trapezoidal ya triangular.
    - Rectangular (RCC): Q, bed slope, width B.
    - Cutting ya filling (unlined aur lined me).
-   - **Side slope**: mitti aur cutting/filling ke hisab se code wale options. Unlined: IS 7112 cl 4.2.1 aur IS 4701 cl 5.1.3.1. Lined: IS 10430 Table 2.
-   - **Lining thickness**: Q ke hisab se code wale options. Concrete IS 3873 Table 1, tile IS 3872 cl 7.1, stone IS 4515 Table 1.
+   - **Side slope**: user khud value bharta hai. Code ki range form me nahi dikhti. IS code check use mitti aur cutting/filling ki range se milata hai: zyada khadi ho to FAIL, zyada flat ho to CHECK. Unlined: IS 7112 cl 4.2.1 aur IS 4701 cl 5.1.3.1. Lined: IS 10430 Table 2.
+   - **Lining thickness**: user khud mm me bharta hai, IS code check use code ki range se milata hai (concrete me Q aur depth dono dekhe jate hain, jo row moti ho wahi lagti hai). Concrete IS 3873 Table 1, tile IS 3872 cl 7.1, stone IS 4515 Table 1.
    - n, B/D ratio aur freeboard me aam values pehle se bhari hain, badal sakte ho.
    - IS code check chuni hui canal ka hi dikhta hai, inputs ke saamne. Unlined: IS 7112, IS 4701. Lined: IS 10430 aur lining ka code.
    - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.

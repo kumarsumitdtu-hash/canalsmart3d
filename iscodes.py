@@ -74,7 +74,7 @@ REGIME_SLOPE = 0.5       # IS 7112 Annex A, A-1.3: the section is designed at 0.
 CONCRETE_THICKNESS = [(0, 5, 1.0, 50, 60), (5, 50, 2.5, 60, 75), (50, 200, 4.5, 75, 100), (200, 300, 6.5, 90, 100),
                       (300, 700, 9.0, 120, 150)]
 # IS 3872 cl 7.1.1.1 (p. 3) and 7.1.2 (p. 4). A single layer is given for the bed only; the sides are always double.
-TILE_THICKNESS = {"Double tile, at least 130 mm": (130, 130), "Single tile in bed 80 mm, double on sides 130 mm": (80, 130)}
+TILE_BED, TILE_SIDES = 80, 130       # mm, tiles and mortar together
 
 # IS 7112 Table 1 (cl 4.4): from Q, to Q, inspection bank (m), other bank (m)
 UNLINED_BANK_WIDTH = [(0.15, 7.5, 5.0, 1.5), (7.5, 10.0, 5.0, 2.5), (10.0, 15.0, 6.0, 2.5), (15.0, 30.0, 7.0, 3.5)]
@@ -123,12 +123,24 @@ def regime_fitted(Q: float, region: str, z: float):
     return dict(S=S, P=P, R=R, V=Q / A, D=D, B=B)
 
 
-def slope_options(soil: str, position: str, lined: bool) -> tuple[list[float], str]:
-    """Side slopes (H:V) the code gives for this soil, in steps of 0.25, steepest first, and the clause."""
+def check_slope(z: float, soil: str, position: str, lined: bool) -> Check:
+    """The user's side slope (H:V) against the range the code gives for this soil and position."""
     lo, hi = (LINED_SLOPES if lined else UNLINED_SLOPES)[soil][position]
     clause = ("IS 10430 cl 8.1.1, Table 2" if lined else
               "IS 7112 cl 4.2.1" if soil == ALLUVIAL else "IS 4701 cl 5.1.3.1")
-    return [lo + 0.25 * k for k in range(round((hi - lo) / 0.25) + 1)], clause
+    where = f"{soil.lower()}, {position.lower()}"
+    if lo <= z <= hi:
+        status, note = PASS, f"Within the range for {where}, up to 6 m high." if soil != ALLUVIAL else ""
+    elif z == REGIME_SLOPE and not lined:
+        status = CHECK
+        note = (f"IS 7112 Annex A (A-1.3) designs the section at 0.5:1, because silt brings the sides to that slope in "
+                f"regime. Excavate the canal at {lo:g}:1 or flatter.")
+    elif z < lo:
+        status, note = FAIL, f"Too steep for {where}. Use {lo:g}:1 or flatter"
+        note += ", or prove it by a slip circle analysis (IS 7894)." if lined else "."
+    else:
+        status, note = CHECK, f"Flatter than the code gives for {where}. Stable, but it needs more land."
+    return Check("Side slope (H:V)", f"{z:g}:1", _ratio(lo, hi), clause, status, note)
 
 
 def _concrete_row(value: float, column: int):
@@ -138,34 +150,35 @@ def _concrete_row(value: float, column: int):
     return next((r for r in CONCRETE_THICKNESS if value <= r[2]), CONCRETE_THICKNESS[-1])
 
 
-def thickness_options(lining: str, Q: float) -> tuple[dict[str, tuple[int, int]], str]:
-    """Lining thicknesses the code gives: label -> (bed, sides) in mm, thinnest first, and the clause."""
+def check_thickness(lining: str, Q: float, D: float, t: float) -> Check:
+    """The user's lining thickness t (mm) against the range the code gives for this lining and canal."""
+    status, note = PASS, ""
     if lining == "Stone pitched":
-        t = 150 if Q < 10 else 225 if Q < 100 else 300
-        return {f"{t} mm": (t, t)}, "IS 4515 cl 5.2, Table 1"
-    if lining == "Burnt clay tile or brick":
-        return dict(TILE_THICKNESS), "IS 3872 cl 7.1.1.1 and 7.1.2"
-    *_, lo, hi = _concrete_row(Q, 1)
-    return {f"{t} mm": (t, t) for t in range(lo, hi + 1, 5)}, "IS 3873 cl 5.2, Table 1"
-
-
-def check_thickness(lining: str, Q: float, D: float, label: str) -> Check:
-    options, clause = thickness_options(lining, Q)
-    status, note, limit = PASS, "", " or ".join(options)
-    if clause.startswith("IS 3873"):
-        *_, lo, hi = _concrete_row(Q, 1)
-        limit = f"{lo} to {hi} mm"
-        if "precast" in lining:
-            note = "The table is for concrete cast in place. For precast tiles, use the thickness of the tile."
-        deep = _concrete_row(D, 2)
-        if options[label][0] < deep[3]:
-            status = CHECK
-            note = f"By depth the same table gives {deep[3]} to {deep[4]} mm for {D:.2f} m of water. Deeper canals need more."
-    elif clause.startswith("IS 3872"):
-        note = "Total of tiles and mortar."
+        size, clause = 150 if Q < 10 else 225 if Q < 100 else 300, "IS 4515 cl 5.2, Table 1"
+        lo, hi = 0.9 * size, 1.1 * size
+        limit = f"{size} mm ± 10%, for {Q:g} cumecs"
+    elif lining == "Burnt clay tile or brick":
+        lo, hi, clause = TILE_SIDES, math.inf, "IS 3872 cl 7.1.1.1 and 7.1.2"
+        limit = f"at least {lo} mm, tiles and mortar"
     else:
-        note = "The code allows a tolerance of 10%."
-    return Check("Lining thickness", label, limit, clause, status, note)
+        clause = "IS 3873 cl 5.2, Table 1"
+        by_Q, by_D = _concrete_row(Q, 1), _concrete_row(D, 2)
+        by_depth = by_D[3] > by_Q[3]            # the table goes by discharge and by depth: the thicker row governs
+        *_, lo, hi = by_D if by_depth else by_Q
+        limit = f"{lo} to {hi} mm, for " + (f"{D:.2f} m depth" if by_depth else f"{Q:g} cumecs")
+        if by_depth and by_Q[3] <= t < lo:
+            status = CHECK
+            note = (f"Enough for {Q:g} cumecs ({by_Q[3]} to {by_Q[4]} mm), but that row of the table is only for water up "
+                    f"to {by_Q[2]:g} m deep. This canal is {D:.2f} m deep, so use at least {lo} mm.")
+    if lining == "Burnt clay tile or brick" and TILE_BED <= t < lo:
+        status, note = CHECK, f"Enough for a single layer of tile in the bed only. The sides need at least {lo} mm."
+    elif status == PASS and t < lo - 1e-9:
+        status, note = FAIL, f"Too thin. Use at least {lo:g} mm."
+    elif t > hi + 1e-9:
+        status, note = CHECK, "Thicker than the code gives. Strong enough, but it costs more."
+    if "precast" in lining:
+        note = f"{note} The table is for concrete cast in place. For precast tiles, use the thickness of the tile.".strip()
+    return Check("Lining thickness", f"{t:g} mm", limit, clause, status, note)
 
 
 def _ratio(lo, hi):
@@ -181,26 +194,7 @@ def _freeboard(Q, freeboard, lined):
 
 def check_unlined(des: h.Design, freeboard: float, position: str = CUTTING, n_kutter: float | None = None,
                   soil: str = ALLUVIAL):
-    z = des.section.params["z"]
-    lo, hi = (1.0, 1.5) if position == CUTTING else (1.5, 1.5)
-    status, note = PASS, ""
-    if z == 0.5:
-        status = CHECK
-        note = (f"Annex A (A-1.3) designs the section at 0.5:1, because silt brings the sides to that slope in regime. "
-                f"Excavate the canal at {lo:g}:1 or flatter.")
-    elif z < lo:
-        status, note = FAIL, f"Too steep. Use {lo:g}:1 or flatter."
-    elif z > hi:
-        note = "Flatter than the clause asks for. Stable, but needs more land."
-    out = [_freeboard(des.Q, freeboard, False),
-           Check("Side slope (H:V)", f"{z:g}:1", _ratio(lo, hi), "IS 7112 cl 4.2.1", status, note)]
-    if soil != ALLUVIAL:
-        s_lo, s_hi = UNLINED_SLOPES[soil][position]
-        out.append(Check("Side slope for this soil (H:V)", f"{z:g}:1", _ratio(s_lo, s_hi), "IS 4701 cl 5.1.3.1",
-                         PASS if z >= s_lo else CHECK,
-                         f"General guidance for {soil.lower()}, up to 6 m high." if z >= s_lo else
-                         f"Steeper than the code gives for {soil.lower()}. Excavate at {s_lo:g}:1."))
-
+    out = [_freeboard(des.Q, freeboard, False), check_slope(des.section.params["z"], soil, position, False)]
     if des.method == "Lacey":
         A, P, R, _ = des.section.props(des.D)
         f = des.extra["f"]
@@ -222,7 +216,7 @@ def check_unlined(des: h.Design, freeboard: float, position: str = CUTTING, n_ku
 
 
 def check_lined(des: h.Design, freeboard: float, lining: str, soil: str | None = None, position: str = CUTTING,
-                thickness: str | None = None):
+                thickness: float | None = None):
     n_lo, n_hi, v_max = LININGS[lining]
     out = [_freeboard(des.Q, freeboard, True),
            Check("Velocity", f"{des.V:.2f} m/s", f"at most {v_max:g} m/s", "IS 10430 cl 8.8.5",
@@ -239,22 +233,16 @@ def check_lined(des: h.Design, freeboard: float, lining: str, soil: str | None =
                          "IS 10430 cl 4.1.2.1, Table 1", PASS,
                          "The table gives this for a concrete bed with stone pitched sides. This app uses it for the whole section."
                          if lining == "Stone pitched" else ""))
-    if thickness:
-        out.append(check_thickness(lining, des.Q, des.D, thickness))
     else:
         out.append(Check("Manning's n", f"{des.n:.4f}", f"{n_lo:.3f} to {n_hi:.3f}", "IS 10430 cl 4.1.2.1, Table 1",
                          FAIL if des.n < n_lo else CHECK,
                          "Too smooth for this lining, so the real canal would carry less." if des.n < n_lo else
                          "Rougher than the table. Safe for capacity, but the section is larger than needed."))
+    if thickness is not None:
+        out.append(check_thickness(lining, des.Q, des.D, thickness))
 
     if "cot_theta" in des.section.params:
-        c = des.section.params["cot_theta"]
-        lo, hi = LINED_SLOPES[soil][position]
-        out.append(Check("Side slope (H:V)", f"{c:g}:1", _ratio(lo, hi), "IS 10430 cl 8.1.1, Table 2",
-                         PASS if c >= lo else CHECK,
-                         f"Recommended for {soil.lower()}, up to 6 m deep or high." if c >= lo else
-                         f"Steeper than recommended for {soil.lower()}. Prove it by a slip circle analysis (IS 7894), "
-                         f"or use {lo:g}:1."))
+        out.append(check_slope(des.section.params["cot_theta"], soil, position, True))
         if des.section.kind == "Lined triangular":
             out.append(Check("Section shape", "Rounded bottom", "cup shape, up to 3 cumecs as far as possible", "IS 10430 cl 8.8.1",
                              PASS if des.Q <= 3 else CHECK,

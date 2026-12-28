@@ -52,7 +52,7 @@ SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, soil="Standard silt", z=0
 _EXAMPLE = {
     UNLINED: dict(surface=UNLINED, Q=20.0, soil="Standard silt", inv=4000, ratio=6.0, cvr=CVR_LABEL[1.0], n=0.020,
                   z=1.5, bank_soil="Sandy loam"),
-    LINED: dict(surface=LINED, Q=20.0, inv=5000, ratio=2.0, lining=next(iter(iscodes.LININGS)), thickness="60 mm", n=0.0165,
+    LINED: dict(surface=LINED, Q=20.0, inv=5000, ratio=2.0, lining=next(iter(iscodes.LININGS)), thickness=60.0, n=0.0165,
                 z=1.5, bank_soil="Sandy loam"),
     RCC: dict(surface=RCC, Q=20.0, inv=5000, B_rect=6.0, n=0.015),
 }
@@ -61,8 +61,10 @@ _EXAMPLE = {
 def checks_for(surface: str, method: str = "", shape: str = "") -> list[tuple[str, str]]:
     """(what is checked, clause) for this kind of canal."""
     case = solve(dict(_EXAMPLE[surface], method=method or BY_SOIL, shape=shape or TRAPEZOIDAL))
-    return [(c.item, "IS 3873, IS 3872 or IS 4515, by lining" if c.item == "Lining thickness" else c.clause)
-            for c in case.checks()]
+    by_choice = {"Lining thickness": "IS 3873, IS 3872 or IS 4515, by lining"}
+    if surface == UNLINED:
+        by_choice["Side slope (H:V)"] = "IS 7112 cl 4.2.1 or IS 4701 cl 5.1.3.1, by soil"
+    return [(c.item, by_choice.get(c.item, c.clause)) for c in case.checks()]
 
 
 def codes_used(clauses) -> str:
@@ -77,15 +79,14 @@ def needed(i: dict) -> list[str]:
               BY_SLOPE: ["inv", "cvr", "n"], BY_RATIO: ["ratio", "cvr", "n"]}
         return ["Q", *by[i["method"]], "z"]
     if surface == LINED:
-        return ["Q", "inv", "lining", "bank_soil", *(["thickness"] if i.get("Q") and i.get("lining") else []),
+        return ["Q", "inv", "lining", "thickness", "bank_soil",
                 *(["ratio"] if i["shape"] == TRAPEZOIDAL else []), "z", "n"]
     return ["Q", "inv", "B_rect", "n"]
 
 
 def missing(i: dict) -> list[str]:
     """Names of the values that are still empty. Freeboard is empty only when it is to come from the code."""
-    hidden = {"z"} if i["surface"] == LINED and i.get("bank_soil") is None else set()      # its options come with the soil
-    return [NAMES[k] for k in needed(i) if i.get(k) is None and k not in hidden]
+    return [NAMES[k] for k in needed(i) if i.get(k) is None]
 
 
 @dataclass
@@ -98,7 +99,7 @@ class Case:
     lining: str | None = None
     bank_soil: str | None = None
     n_kutter: float | None = None
-    thickness: str | None = None
+    thickness: float | None = None
 
     def checks(self):
         if self.lined:

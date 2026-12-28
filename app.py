@@ -73,38 +73,15 @@ def load_example(name):
         del state[key]
     ex = dict(EXAMPLES[name]["inputs"], bank_soil=iscodes.ALLUVIAL, position=iscodes.CUTTING)
     state.update({f"in_{k}": v for k, v in ex.items() if k not in ("z", "n")})
-    state["in_" + slope_key(ex["surface"], ex["bank_soil"], ex["position"])] = ex["z"]
+    state[f"in_z_{ex['surface']}"] = ex["z"]
     if "n" in ex:
         state["in_" + n_key(ex["surface"], None, ex["Q"])] = ex["n"]
     state["inputs"] = dict(ex, freeboard=None)
 
 
-# The code gives other values when these change, so each combination has a field of its own.
-def slope_key(surface, soil, position):
-    return f"z_{surface}_{soil}_{position}"
-
-
+# The code gives another n when these change, so each combination has a field of its own.
 def n_key(surface, lining, Q):
     return f"n_{surface}_{lining}_{dz.usual_n(surface, lining, Q)}"
-
-
-OTHER = "Other value"
-
-
-def side_slope(surface, soil, position):
-    """Side slope: the ones the code gives for this soil, the regime slope for an earth canal, or another value."""
-    lined = surface == dz.LINED
-    slopes, clause = iscodes.slope_options(soil, position, lined)
-    names = {s: f"{s:g}:1 ({clause})" for s in slopes}
-    if not lined:
-        names[iscodes.REGIME_SLOPE] = f"{iscodes.REGIME_SLOPE:g}:1, regime section (IS 7112 Annex A)"
-    key = slope_key(surface, soil, position)
-    # In normal alluvial soil IS 7112 itself designs at the regime slope. Elsewhere start from the steepest the code allows.
-    state.setdefault(f"in_{key}", iscodes.REGIME_SLOPE if soil == iscodes.ALLUVIAL and not lined else slopes[0])
-    pick = st.selectbox("Side slope (H:V)", [*names, OTHER], format_func=lambda s: names.get(s, s), key=f"in_{key}")
-    if pick != OTHER:
-        return pick
-    return number("Your side slope (H:1V)", f"own_{key}", 0.0 if not lined else 0.25, 4.0, 0.25)
 
 
 def number(label, key, lo, hi, step, usual=None, **kw):
@@ -171,18 +148,18 @@ def input_form():
             v["cvr"] = choose("Silt type", list(dz.CVR), "cvr", help="Sets the critical velocity ratio m, Garg Table 4.2")
         if surface == dz.LINED:
             v["lining"] = choose("Lining material", list(iscodes.LININGS), "lining")
-            if v["lining"] and v["Q"]:
-                sizes, clause = iscodes.thickness_options(v["lining"], v["Q"])
-                v["thickness"] = st.selectbox(f"Lining thickness ({clause})", list(sizes),
-                                              key=f"in_t_{v['lining']}_{'_'.join(sizes)}")
+            v["thickness"] = number("Lining thickness (mm)", "thickness", 10.0, 500.0, 5.0, format="%g",
+                                    placeholder="Enter value", help="For tile or brick, the tiles and mortar together")
             v["bank_soil"] = choose("Soil behind the lining", list(iscodes.LINED_SLOPES), "bank_soil_lined")
         elif surface == dz.UNLINED:
             state.setdefault("in_bank_soil", iscodes.ALLUVIAL)
             v["bank_soil"] = st.selectbox("Soil of the banks", list(iscodes.UNLINED_SLOPES), key="in_bank_soil",
-                                          help="Sets the side slopes below: IS 7112 for normal alluvial soil, IS 4701 for "
-                                               "the others. Rock is not here, because Lacey and Kennedy are for alluvial soil.")
-        if v.get("bank_soil"):
-            v["z"] = side_slope(surface, v["bank_soil"], v["position"])
+                                          help="The side slope is checked for this soil. Rock is not here, because "
+                                               "Lacey and Kennedy are for alluvial soil.")
+        if surface != dz.RCC:
+            # The user's own value, with no hint of the code's range: the IS code check says if it is outside.
+            v["z"] = number("Side slope (H:1V)", f"z_{surface}", 0.0 if surface == dz.UNLINED else 0.1, 5.0, 0.25,
+                            placeholder="Enter value", help="Horizontal distance for each 1 m of height")
         if surface == dz.RCC:
             v["B_rect"] = number("Width B (m)", "B_rect", 0.5, 30.0, 0.5, placeholder="e.g. 6")
 
@@ -282,7 +259,7 @@ def which_canal():
     st.caption(f"{'Your canal' if designed else 'Sample canal. Enter your own values in the Design tab'}: "
                f"{KIND}, {Q:g} cumecs, depth {des.D:.2f} m, " + (f"bed width {des.B:.2f} m, " if des.B else "")
                + f"slope 1 in {1 / des.S:,.0f}"
-               + (f", {inputs['lining'].lower()} lining, {inputs['thickness']}" if inputs.get("lining") else "")
+               + (f", {inputs['lining'].lower()} lining, {inputs['thickness']:g} mm" if inputs.get("lining") else "")
                + (f", {inputs['position'].lower()}" if surface_has_position else "") + ".")
 
 

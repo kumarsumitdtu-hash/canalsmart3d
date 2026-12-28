@@ -60,9 +60,9 @@ def test_lined_n_slope_and_shape():
     d = h.lined_design(15, 1 / 5000, 0.016, "triangular", 1.25)
     checks = c.check_lined(d, 0.75, "Burnt clay tile or brick", "Sandy loam")
     assert status(checks, "Manning") == c.FAIL            # smoother than brick can be
-    assert status(checks, "Side slope") == c.CHECK
+    assert status(checks, "Side slope") == c.FAIL         # sandy loam needs 1.5:1
     assert status(checks, "Section shape") == c.CHECK     # above 3 cumecs
-    assert status(c.check_lined(d, 0.75, CONCRETE, "Rock"), "Side slope") == c.PASS
+    assert status(c.check_lined(d, 0.75, CONCRETE, "Rock"), "Side slope") == c.CHECK      # flatter than rock needs
 
 
 def test_rectangular_is_flagged_as_not_covered():
@@ -92,34 +92,43 @@ def test_every_check_names_its_clause():
         assert k.clause.startswith("IS 7112 ")
 
 
-@pytest.mark.parametrize("soil, position, want", [
-    ("Sandy loam", c.CUTTING, [1.0, 1.25, 1.5, 1.75, 2.0]), ("Black cotton soil", c.FILLING, [2.5, 2.75, 3.0, 3.25, 3.5]),
-    (c.ALLUVIAL, c.FILLING, [1.5])])
-def test_unlined_slope_options_follow_soil_and_position(soil, position, want):
-    assert c.slope_options(soil, position, False)[0] == want
-
-
 @pytest.mark.parametrize("table, lined", [(c.UNLINED_SLOPES, False), (c.LINED_SLOPES, True)])
-def test_every_slope_offered_passes_its_own_check(table, lined):
+def test_side_slope_is_flagged_outside_the_code_range(table, lined):
     for soil in table:
-        for pos in (c.CUTTING, c.FILLING):
-            for z in c.slope_options(soil, pos, lined)[0]:
-                d = (h.lined_design(25, 1 / 5000, 0.016, "trapezoidal", z) if lined
-                     else h.kennedy_given_ratio(25, 6, 1.0, 0.0225, z))
-                checks = (c.check_lined(d, 0.75, CONCRETE, soil, pos) if lined
-                          else c.check_unlined(d, 0.75, pos, 0.020, soil))
-                assert {k.status for k in checks if k.item.startswith("Side slope")} == {c.PASS}
+        for pos, (lo, hi) in table[soil].items():
+            got = [c.check_slope(z, soil, pos, lined).status for z in (lo - 0.1, lo, hi, hi + 0.1)]
+            assert got == [c.FAIL, c.PASS, c.PASS, c.CHECK]
 
 
-@pytest.mark.parametrize("lining, Q, want", [
-    (CONCRETE, 4.9, [50, 55, 60]), (CONCRETE, 5, [60, 65, 70, 75]), (CONCRETE, 200, [90, 95, 100]),
-    (CONCRETE, 500, [120, 125, 130, 135, 140, 145, 150]),
-    ("Stone pitched", 9.9, [150]), ("Stone pitched", 10, [225]), ("Stone pitched", 100, [300]),
-    ("Burnt clay tile or brick", 25, [130, 80])])
-def test_lining_thickness_by_discharge(lining, Q, want):
-    assert [bed for bed, _ in c.thickness_options(lining, Q)[0].values()] == want
+def test_side_slope_uses_the_code_of_its_soil():
+    d = h.kennedy_given_ratio(25, 6, 1.0, 0.0225, 2.0)
+    slope = lambda soil: next(k for k in c.check_unlined(d, 0.75, soil=soil) if k.item.startswith("Side slope"))
+    assert (slope("Black cotton soil").status, slope("Black cotton soil").clause) == (c.PASS, "IS 4701 cl 5.1.3.1")
+    assert (slope(c.ALLUVIAL).status, slope(c.ALLUVIAL).clause) == (c.CHECK, "IS 7112 cl 4.2.1")
 
 
-def test_deep_canal_asks_for_thicker_concrete():
-    assert c.check_thickness(CONCRETE, 25, 2.4, "60 mm").status == c.PASS
-    assert c.check_thickness(CONCRETE, 25, 3.0, "60 mm").status == c.CHECK
+TILE = "Burnt clay tile or brick"
+
+
+@pytest.mark.parametrize("lining, Q, D, t, want", [
+    (CONCRETE, 4.9, 0.9, 45, c.FAIL), (CONCRETE, 4.9, 0.9, 50, c.PASS), (CONCRETE, 4.9, 0.9, 65, c.CHECK),
+    (CONCRETE, 5, 2.0, 55, c.FAIL), (CONCRETE, 5, 2.0, 75, c.PASS), (CONCRETE, 500, 8.0, 119, c.FAIL),
+    ("Stone pitched", 9.9, 1.5, 150, c.PASS), ("Stone pitched", 10, 1.5, 150, c.FAIL),
+    ("Stone pitched", 10, 1.5, 203, c.PASS), ("Stone pitched", 100, 3.0, 340, c.CHECK),
+    (TILE, 25, 2.0, 70, c.FAIL), (TILE, 25, 2.0, 100, c.CHECK), (TILE, 25, 2.0, 130, c.PASS)])
+def test_lining_thickness_is_flagged_outside_the_code_range(lining, Q, D, t, want):
+    assert c.check_thickness(lining, Q, D, t).status == want
+
+
+def test_deep_canal_shows_the_limit_for_its_depth():
+    k = c.check_thickness(CONCRETE, 2.5, 1.34, 50)
+    assert (k.status, k.limit) == (c.CHECK, "60 to 75 mm, for 1.34 m depth")
+    assert c.check_thickness(CONCRETE, 2.5, 1.34, 60).status == c.PASS
+    assert c.check_thickness(CONCRETE, 2.5, 1.34, 45).status == c.FAIL
+
+
+@pytest.mark.parametrize("n, want", [(0.012, c.FAIL), (0.016, c.PASS), (0.025, c.CHECK)])
+@pytest.mark.parametrize("thickness", [None, 75.0])
+def test_roughness_is_checked_once_with_or_without_a_thickness(n, want, thickness):
+    checks = c.check_lined(h.lined_design(50, 1 / 5000, n, "trapezoidal", 1.5), 0.75, CONCRETE, "Sandy loam", thickness=thickness)
+    assert [k.status for k in checks if k.item == "Manning's n"] == [want]
