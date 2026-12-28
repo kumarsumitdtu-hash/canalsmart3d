@@ -1,5 +1,6 @@
 // Controls and readouts beside the 3D view: sliders, the year clock, desilting and the float test.
 import { animate, hover, press, springValue, stagger } from 'framer-motion/dom';
+import { weedsFor } from './hydro.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'canalsmart-live';
@@ -21,7 +22,7 @@ function rolling(el, write) {
 
 export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   const maxSilt = Math.floor(C.D * 70);              // cm, 70 % of design depth
-  const s = { silt: C.silt0 || 0, nInc: 0, weeds: 0, q: 100, rate: 5, nRate: 2, limit: 80, price: 250, auto: false, year: 0, playing: false, removed: 0, cost: 0, cleanings: 0 };
+  const s = { silt: C.silt0 || 0, nInc: 0, n: null, q: 100, rate: 5, nRate: 2, limit: 80, price: 250, auto: false, year: 0, playing: false, removed: 0, cost: 0, cleanings: 0 };
   // keep the operator's settings when a new design is loaded
   try { const old = JSON.parse(sessionStorage.getItem(KEY)); for (const k of ['q', 'rate', 'nRate', 'limit', 'price', 'auto']) if (old && old[k] !== undefined) s[k] = old[k]; } catch { /* storage blocked */ }
   let history = [[0, 100]], st = null, dirty = true;
@@ -29,11 +30,14 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   $('silt').max = maxSilt;
   const bind = (id, key, fn) => $(id).addEventListener('input', (e) => { s[key] = +e.target.value; if (fn) fn(); dirty = true; });
   bind('silt', 'silt', pause); bind('nInc', 'nInc', pause); bind('q', 'q');
-  // Weeds: IS 7112 gives n for unlined canals. The others keep a plain percentage.
-  const WEEDS = [{ name: 'Clean, as designed', n: 0 }, ...C.weeds];
-  $('weeds').append(...WEEDS.map((w, i) => new Option(w.name, i)));
-  $('weeds-row').hidden = !C.weeds.length; $('nInc-row').hidden = !!C.weeds.length;
-  bind('weeds', 'weeds', pause);
+  // Unlined canals: the user's own n, and IS 7112 says what it means. Lined canals keep a plain percentage.
+  const nDesign = +C.n.toFixed(4);
+  $('n-row').hidden = !C.weeds; $('nInc-row').hidden = !!C.weeds;
+  if (C.weeds) $('n-range').textContent = C.weeds.hint;
+  $('n').addEventListener('change', (e) => {          // when the value is finished, not at every key
+    const n = Math.min(0.15, Math.max(0.01, +e.target.value));
+    pause(); s.n = !e.target.value || n === nDesign ? null : n; s.nInc = 0; e.target.value = s.n || nDesign; dirty = true;
+  });
   bind('rate', 'rate'); bind('nRate', 'nRate'); bind('limit', 'limit'); bind('price', 'price');
   $('auto').addEventListener('change', (e) => { s.auto = e.target.checked; dirty = true; });
 
@@ -60,10 +64,10 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   function desilt() {
     const vol = model.siltVolumePerKm(s.silt / 100);
     if (vol > 0) { s.removed += vol; s.cost += vol * s.price; s.cleanings++; }
-    record(); s.silt = 0; s.nInc = 0; s.weeds = 0; dirty = true; refresh(); record();
+    record(); s.silt = 0; s.nInc = 0; s.n = null; dirty = true; refresh(); record();
   }
   function reset() {
-    pause(); Object.assign(s, { silt: 0, nInc: 0, weeds: 0, q: 100, year: 0, removed: 0, cost: 0, cleanings: 0 });
+    pause(); Object.assign(s, { silt: 0, nInc: 0, n: null, q: 100, year: 0, removed: 0, cost: 0, cleanings: 0 });
     history = [[0, 100]]; dirty = true;
   }
   $('play').addEventListener('click', () => {
@@ -100,15 +104,14 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   const record = () => { history.push([s.year, st.capacityPct]); if (history.length > 1500) history = history.filter((_, i) => i % 2 === 0); };
 
   function refresh() {
-    st = { ...model.state(s.silt / 100, s.nInc, C.Q * s.q / 100, WEEDS[s.weeds].n), share: s.q / 100 };
+    st = { ...model.state(s.silt / 100, s.nInc, C.Q * s.q / 100, s.n), share: s.q / 100 };
     dirty = false;
-    for (const k of ['silt', 'nInc', 'weeds', 'q', 'rate', 'nRate', 'limit', 'price']) if (+$(k).value !== s[k]) $(k).value = s[k];
+    for (const k of ['silt', 'nInc', 'q', 'rate', 'nRate', 'limit', 'price']) if (+$(k).value !== s[k]) $(k).value = s[k];
     $('auto').checked = s.auto;
     $('silt-v').textContent = `${s.silt.toFixed(0)} cm`;
-    $('nInc-v').textContent = $('weeds-v').textContent = `n = ${st.n.toFixed(4)}`;
-    const weeds = WEEDS[s.weeds];
-    $('weeds-src').textContent = !s.weeds ? 'n of your design.' : st.n > weeds.n
-      ? `IS 7112 gives n = ${weeds.n.toFixed(3)}, but this canal is already rougher.` : `IS 7112 Annex D, Table 3, row ${weeds.row}, normal value.`;
+    $('nInc-v').textContent = $('n-v').textContent = `n = ${st.n.toFixed(4)}`;
+    if (document.activeElement !== $('n')) $('n').value = s.n || nDesign;
+    $('n-is').textContent = s.n ? weedsFor(s.n, C.weeds) : '';
     $('q-v').textContent = `${st.Q.toFixed(st.Q < 10 ? 2 : 1)} cumecs`;
     $('rate-v').textContent = `${s.rate} cm a year`; $('nRate-v').textContent = `${s.nRate}% a year`;
     $('limit-v').textContent = `${s.limit}% of design`;
@@ -123,11 +126,11 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     show.vol(vol); show.cost(vol * s.price);
 
     let level = 'ok', text = 'The canal carries this flow inside its design section.';
-    if (st.overtopping) { level = 'bad'; text = `Water is over the bank. ${s.weeds ? 'Clear the weeds' : 'Remove silt'} or release less water.`; }
+    if (st.overtopping) { level = 'bad'; text = `Water is over the bank. ${s.n > C.n ? 'Clear the weeds' : 'Remove silt'} or release less water.`; }
     else if (st.freeboardLeft < 0.5 * C.freeboard) { level = 'warn'; text = 'Less than half the design freeboard is left.'; }
     else if (st.v0ratio !== null && st.v0ratio < 0.9) { level = 'warn'; text = 'Slower than Kennedy’s critical velocity, so more silt will settle.'; }
     else if (st.v0ratio !== null && st.v0ratio > 1.1) { level = 'warn'; text = 'Faster than Kennedy’s critical velocity, so the bed tends to scour.'; }
-    else if (st.capacityPct < s.limit) { level = 'warn'; text = `Capacity is below ${s.limit}% of design. Time to ${s.weeds ? 'clear the weeds' : 'desilt'}.`; }
+    else if (st.capacityPct < s.limit) { level = 'warn'; text = `Capacity is below ${s.limit}% of design. Time to ${s.n > C.n ? 'clear the weeds' : 'desilt'}.`; }
     if ($('status-text').textContent !== text) {
       $('status-text').textContent = text;
       if (!still) animate($('status-text'), { opacity: [0, 1], y: [8, 0] }, SPRING);

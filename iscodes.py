@@ -91,11 +91,12 @@ REGIME_FIT = {
     "Bengal": (0.0001346, 0.0375, 5.52, 0.4190, 0.438, 0.4454),
 }
 
-# IS 7112 Annex D, Table 3 (p. 7), normal values of n for unlined canals with plants in them: (condition, n, row)
-WEEDS = [("Short grass, few weeds", 0.027, "i d"), ("Grass, some weeds (winding canal)", 0.030, "ii b"),
+# IS 7112 Annex D, Table 3 (p. 7), normal values of n for unlined canals, clean and with plants in them: (condition, n, row)
+WEEDS = [("Clean, recently completed", 0.018, "i a"), ("Clean, after weathering", 0.022, "i b"),
+         ("Short grass, few weeds", 0.027, "i d"), ("Grass, some weeds (winding canal)", 0.030, "ii b"),
          ("Dense weeds (winding canal)", 0.035, "ii c"), ("Brush on the sides, clean bottom", 0.050, "iv b"),
          ("Dense weeds as high as the flow", 0.080, "iv a")]
-NO_WEEDS = "Clean, as designed"
+WEEDS_RANGE = (0.016, 0.120)      # smallest and largest n the table gives for these rows
 
 # IS 9447 cl 0.3: usual seepage from unlined canals in India, cumecs per million m2 of wetted area
 UNLINED_SEEPAGE_RANGE = (0.3, 7.0)
@@ -147,6 +148,20 @@ def check_slope(z: float, soil: str, position: str, lined: bool) -> Check:
     else:
         status, note = CHECK, f"Flatter than the code gives for {where}. Stable, but it needs more land."
     return Check("Side slope (H:V)", f"{z:g}:1", _ratio(lo, hi), clause, status, note)
+
+
+WEEDS_HINT = f"IS 7112 Table 3, normal values: {WEEDS[0][1]:.3f} (clean) to {WEEDS[-1][1]:.3f} (dense weeds)."
+
+
+def weeds_for(n: float) -> str:
+    """The condition of Table 3 nearest to the user's n. Other rows, such as gravel, can have the same n. As in static/hydro.js."""
+    lo, hi = WEEDS_RANGE
+    if n < lo:
+        return "Smoother than any earth canal in IS 7112 Table 3."
+    if n > hi:
+        return "Rougher than dense weeds as high as the flow in IS 7112 Table 3."
+    name, near, row = min(WEEDS, key=lambda w: abs(math.log(n / w[1])))
+    return f"Nearest in IS 7112 Table 3, row {row}: {name[0].lower()}{name[1:]} (n = {near:.3f})."
 
 
 def _concrete_row(value: float, column: int):

@@ -232,9 +232,10 @@ def live_tab(des, freeboard, lined, d_mm):
         if lined:
             r = h.silt_effect(des, silt, c2.slider("Increase in roughness n (%)", 0, 60, 0), freeboard)
         else:
-            n_of = {iscodes.NO_WEEDS: 0.0, **{name: n for name, n, _ in iscodes.WEEDS}}
-            weeds = c2.selectbox("Grass and weeds (n from IS 7112 Annex D, Table 3)", list(n_of))
-            r = h.silt_effect(des, silt, 0, freeboard, n_of[weeds])
+            n_design = round(des.n, 4)
+            n = c2.number_input("Roughness n, with grass and weeds", 0.01, 0.15, n_design, 0.001, format="%.4f")
+            c2.caption(iscodes.WEEDS_HINT if n == n_design else iscodes.weeds_for(n))
+            r = h.silt_effect(des, silt, 0, freeboard, None if n == n_design else n)
         slow = not lined and math.isfinite(r.wl_same_q) and \
             r.velocity / h.kennedy_v0(r.wl_same_q - silt, des.extra["m"]) < 0.9
         st.plotly_chart(viz.section_2d(des, silt, r.wl_same_q, freeboard, "Cross-section with silt"), width="stretch")

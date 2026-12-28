@@ -10,6 +10,14 @@ export function interp(v, xs, ys) {
   return ys[lo] + (ys[hi] - ys[lo]) * (v - xs[lo]) / (xs[hi] - xs[lo]);
 }
 
+// The condition of IS 7112 Table 3 nearest to n, as iscodes.weeds_for. t: { rows: [{ name, n, row }], range }
+export function weedsFor(n, t) {
+  if (n < t.range[0]) return 'Smoother than any earth canal in IS 7112 Table 3.';
+  if (n > t.range[1]) return 'Rougher than dense weeds as high as the flow in IS 7112 Table 3.';
+  const gap = (w) => Math.abs(Math.log(n / w.n)), w = t.rows.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+  return `Nearest in IS 7112 Table 3, row ${w.row}: ${w.name[0].toLowerCase()}${w.name.slice(1)} (n = ${w.n.toFixed(3)}).`;
+}
+
 // c: { secY, secX, D, S, n, Q, freeboard, V, m }
 export function makeModel(c) {
   const half = (h) => interp(h, c.secY, c.secX);
@@ -44,8 +52,8 @@ export function makeModel(c) {
     return 0.5 * (lo + hi);
   }
 
-  function state(silt, nIncPct, Q, nWeeds = 0) {
-    const n = Math.max(c.n * (1 + nIncPct / 100), nWeeds), bank = c.D + c.freeboard;
+  function state(silt, nIncPct, Q, nUser = null) {
+    const n = (nUser || c.n) * (1 + nIncPct / 100), bank = c.D + c.freeboard;
     const capacity = discharge(c.D, silt, n), wl = normalDepth(Q, silt, n);
     const flow = Number.isFinite(wl) ? props(wl, silt) : { A: NaN, P: NaN, R: NaN };
     const V = Q / flow.A;

@@ -394,8 +394,8 @@ class SiltResult:
     overtopping: bool
 
 
-def silt_effect(des: Design, silt: float, n_increase_pct: float = 0.0, freeboard: float = 0.5, n_weeds: float = 0.0):
-    n2 = max(des.n * (1 + n_increase_pct / 100.0), n_weeds)       # weeds never make a canal smoother than designed
+def silt_effect(des: Design, silt: float, n_increase_pct: float = 0.0, freeboard: float = 0.5, n: float | None = None):
+    n2 = (n or des.n) * (1 + n_increase_pct / 100.0)       # n: the user's own value in place of the design's
     A, P, _, _ = des.section.props(des.D, silt)
     cap = manning_q(A, P, n2, des.S)
     bank = des.D + freeboard

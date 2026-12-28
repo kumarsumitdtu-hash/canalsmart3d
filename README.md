@@ -23,7 +23,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    Input se design ka code: `designer.py`.
 2. **Live canal**: aapki design ki hui canal 3D me: wahi type, size, discharge, lining material (concrete, brick, stone) aur cutting ya filling. Canal ke saath hi controls. Silt, chhoda gaya paani aur roughness ke sliders se paani ka level,
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
-   - **Grass and weeds** (unlined): ghaas aur weeds ki haalat chuno, n IS 7112 Annex D, Table 3 ki normal value se aata hai (0.027 se 0.080). Design ka n isse zyada ho to wahi rehta hai. Lined aur RCC ke liye yeh table nahi hai, wahan % ka slider hai.
+   - **Roughness n, with grass and weeds** (unlined): box ke upar IS 7112 ki range dikhti hai (normal values, 0.018 se 0.080), user apna n bharta hai. Uske baad app batata hai ki IS 7112 Annex D, Table 3 ki normal value ke hisab se sabse paas kaunsi haalat hai (saaf se ghane weeds tak). Lined aur RCC ke liye yeh table nahi hai, wahan % ka slider hai.
    - **Play years**: saal aage badhte hain, silt jamti hai, capacity ka graph banta hai. **Desilt** se safai, kharcha judta jaata hai.
      "Desilt by itself at the limit" se canal limit pe khud saaf hoti hai.
    - **Drop a float**: 10 m ka float test. Float girta hai, dubki leta hai, phir paani ke saath behta hai. Mean velocity = 0.85 x surface velocity.
