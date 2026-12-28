@@ -733,7 +733,7 @@ function step(dt) {
   // Silt and roughness settle the water at once; a change at the gate runs down the canal as a wave.
   const k = reduced ? 1 : 1 - Math.exp(-dt * 9), first = shown.wl < 0;
   flow.setBed(st.silt, st.n);
-  flow.setGate(st.Q, first || reduced || panel.isPlaying());
+  flow.setGate(st.Q, first || reduced);
   if (flow.isSettled()) { waveTime = 0; waveNote.style.display = 'none'; } else {
     flow.step(dt * WAVE_SPEEDUP); waveTime += dt * WAVE_SPEEDUP;
     waveNote.style.display = 'block';

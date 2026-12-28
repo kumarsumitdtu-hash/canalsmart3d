@@ -24,8 +24,6 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
 2. **3D design**: aapki design ki hui canal 3D me: wahi type, size, discharge, lining material (concrete, brick, stone) aur cutting ya filling. Canal ke saath hi controls. Chhode gaye paani aur roughness ke controls se paani ka level,
    capacity, velocity aur freeboard turant badalte hain, page reload nahi hota.
    - **Roughness n, with grass and weeds** (unlined): box ke upar IS 7112 ki range dikhti hai (normal values, 0.018 se 0.080), user apna n bharta hai. Uske baad app batata hai ki IS 7112 Annex D, Table 3 ki normal value ke hisab se sabse paas kaunsi haalat hai (saaf se ghane weeds tak). Lined aur RCC ke liye yeh table nahi hai, wahan % ka slider hai.
-   - **Play years**: saal aage badhte hain, silt jamti hai, capacity ka graph banta hai. **Desilt** se safai, kharcha judta jaata hai.
-     "Desilt by itself at the limit" se canal limit pe khud saaf hoti hai.
    - **Drop a float**: 10 m ka float test. Float girta hai, dubki leta hai, phir paani ke saath behta hai. Mean velocity = 0.85 x surface velocity.
    - **Velocity** tick karo to cut section pe velocity ka rang dikhta hai. **Underwater** view me silt ke daane dikhte hain.
    - Kisi bhi hisse pe tap karo to paani ki gehrai, silt ki motai ya level dikhega.
@@ -86,7 +84,7 @@ Browser me `http://localhost:8501` khulega.
 | Design tab ka paani | Wave equation, speed = sqrt(gA/T) | Formula seedha use hota hai |
 | Float | Weight, buoyancy, drag, added mass | Aadha dooba tairta hai, surface speed pakadta hai |
 
-Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daane jamne se bed khud nahi badalta (Play years se badalta hai).
+Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daane jamne se bed khud nahi badalta.
 
 ## IS code checks (`iscodes.py`)
 
