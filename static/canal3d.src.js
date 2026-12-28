@@ -246,13 +246,13 @@ function photo(name, mats, repeat, ns = 1) {
 }
 // Land seen at any distance: the photo is laid twice at different sizes and angles so that it does not read
 // as tiles, broad patches vary it, and the canal sides are dark and shiny where the water has wetted them.
-const wet = { value: 0 }, full = { value: 0 };         // heights of the water surface and of the design level
+const wet = { value: 0 };                              // height of the water surface
 function ground(m, { sides = false, plots = false } = {}) {
-  m.envMapIntensity = 1; m.customProgramCacheKey = () => `ground${sides}${plots}`;
+  m.customProgramCacheKey = () => `ground${sides}${plots}`;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uWet = wet; sh.uniforms.uFull = full;
+    sh.uniforms.uWet = wet;
     sh.vertexShader = 'varying vec3 vLand;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = `varying vec3 vLand; uniform float uWet, uFull; float damp = 0.0;
+    sh.fragmentShader = `varying vec3 vLand; uniform float uWet; float damp = 0.0;
       float ph(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
       float pn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(ph(i), ph(i + vec2(1, 0)), f.x), mix(ph(i + vec2(0, 1)), ph(i + vec2(1, 1)), f.x), f.y); }
@@ -272,14 +272,14 @@ function ground(m, { sides = false, plots = false } = {}) {
         float inside = 1.0 - smoothstep(-1.6, -0.9, max(e.x - 31.0, e.y - 20.5));
         diffuseColor.rgb = mix(diffuseColor.rgb, crop, inside * smoothstep(0.0, 6.0, abs(vLand.z) - ${(AMP + C.far - 4).toFixed(1)}));
       }` : ''}
-      ${sides ? `{                                                                                 // capillary fringe, then the stain of old levels
+      ${sides ? `{                                                                                 // capillary fringe
         float wander = 0.10 * pn(vLand.xz * 1.3) + 0.04 * pn(vLand.xz * 7.0);
         damp = 1.0 - smoothstep(uWet + 0.02, uWet + 0.10 + wander, vLand.y);
-        float stain = 1.0 - smoothstep(uFull - 0.05, uFull + 0.16 + 2.0 * wander, vLand.y);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70, 0.69, 0.58), stain * (0.55 + 0.45 * pn(vLand.xz * vec2(0.7, 2.0))));
-        diffuseColor.rgb *= mix(1.0, 0.50, damp);
+        diffuseColor.rgb *= mix(1.0, 0.62, damp);
       }` : ''}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.28, damp);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.28, damp);')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  ${sides ? 'reflectedLight.indirectDiffuse *= 2.4;          // light that comes back from the water and the other bank' : ''}`);
   };
 }
 ground(M.grass); ground(M.soil, { sides: true }); ground(M.concrete, { sides: true }); ground(M.strata);
@@ -360,9 +360,8 @@ const plants = new THREE.Group(); scene.add(plants);
   for (let i = 0; i < 260; i++) {                      // weeds at the foot of the bank
     const lat = toe - 1 + 4 * rnd(); tuft(0.6 + 170 * rnd(), (rnd() < 0.5 ? -1 : 1) * lat, landAt(lat), 0.5 + 0.6 * rnd(), rnd() < 0.5 ? 6 : 7);
   }
-  for (let i = 0; i < 2600; i++) {                     // verges of the service road, and the top of an earth bank
-    const inner = rnd() < 0.55, lat = inner ? C.road[0] - (LINING ? -0.25 : 0.5) * rnd() : C.road[1] - 0.35 * rnd(), z = lat < C.road[0] ? Math.min(BANK, bedAt(lat)) : BANK;
-    tuft(0.2 + 150 * Math.pow(rnd(), 1.8), (rnd() < 0.5 ? -1 : 1) * lat, z, 0.12 + 0.2 * rnd(), [0, 1, 2, 5][rnd() * 4 | 0]);
+  for (let i = 0; i < 1200; i++) {                     // outer verge of the service road; the canal's own sides stay bare
+    tuft(0.2 + 150 * Math.pow(rnd(), 1.8), (rnd() < 0.5 ? -1 : 1) * (C.road[1] - 0.35 * rnd()), BANK, 0.12 + 0.2 * rnd(), [0, 1, 2, 5][rnd() * 4 | 0]);
   }
   plants.add(makeTufts(tufts, wind));
 }
@@ -398,7 +397,7 @@ function carry() {
 }
 let loadFor = -1;
 function setWater(level) {
-  wet.value = surfaceAt(level) * VE; full.value = C.D * VE; water3d.uLevel.value = surfaceAt(level); water3d.uBankTop.value = Math.max(0, BANK - level) * VE;
+  wet.value = surfaceAt(level) * VE; water3d.uLevel.value = surfaceAt(level); water3d.uBankTop.value = Math.max(0, BANK - level) * VE;
   if (Math.abs(shown.muddy - loadFor) < 0.004) return;
   loadFor = shown.muddy; Object.assign(optics, P.waterOptics(SILT_LOAD[0] * Math.pow(SILT_LOAD[1] / SILT_LOAD[0], loadFor)));
   waterMat.color.setRGB(...optics.albedo); waterFaceMat.color.setRGB(...optics.albedo).multiplyScalar(0.9);
