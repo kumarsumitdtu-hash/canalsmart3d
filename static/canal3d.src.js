@@ -469,7 +469,7 @@ waterMat.onBeforeCompile = (sh) => {
           float side = (uHalf - sign(R.z) * vChannel.y) / max(abs(R.z), 1e-3);         // the ray meets the bank, or passes over it
           float reach = side > 0.0 && R.y * side < uBankTop ? side : max(side, 25.0);
           vec4 q = uMirrorAt * vec4(vAt + R * reach, 1.0); vec2 at = q.xy / q.w * 0.5 + 0.5;
-          float f = fresnel(c, 1.333), edge = q.w > 0.0 ? smoothstep(0.0, 0.03, min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y))) : 0.0;
+          float f = fresnel(c, 1.333), edge = q.w > 0.0 ? smoothstep(0.0, 0.03, min(at.y, 1.0 - at.y)) : 0.0; at.x = clamp(at.x, 0.004, 0.996);
           vec3 image = mix(skyLight(R), textureLod(uMirror, at, log2(1.0 + spread * uMirrorSize.y * 0.45)).rgb, edge);
           seen += w * f * image; F += w * f; tot += w;
         }

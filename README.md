@@ -59,11 +59,12 @@ Browser me `http://localhost:8501` khulega.
 ## Realistic 3D kaise bana hai
 
 - `static/canal3d.bundle.js` me Three.js aur hamara renderer ek file me hai. App chalane ke liye Node.js ki zaroorat nahi.
-- Source: `static/canal3d.src.js` (3D), `panel.js` (controls), `handles.js` (paani aur silt ke grips), `hydro.js` (hydraulics), `live.html` (page).
+- Source: `static/canal3d.src.js` (3D), `nature.js` (aasman, ped, ghaas), `film.js` (parchhai aur aakhri rang), `panel.js` (controls), `handles.js` (paani aur silt ke grips), `hydro.js` (hydraulics), `live.html` (page).
 - Design tab ka section: `static/section.src.js` aur `section.html`.
   Inme se koi `.js` file badalne ke baad `npm install` aur `npm run build` chalao.
 - `hydro.js` wahi Manning model hai jo `hydraulics.py` me hai. `tests/test_live_model.py` dono ke answers milata hai (Node.js chahiye).
 - Ghaas, mitti, concrete, brick, stone aur road ki photos [Poly Haven](https://polyhaven.com) se hain (CC0, free), `static/textures/` me. Photo load na ho to code se bana texture dikhta hai.
+- Aasman (`sky.webp`), ped (`trees.webp`) aur ghaas (`tufts.webp`) bhi Poly Haven ki CC0 photo aur 3D scans se bane hain. Ped scan ki 8 taraf se aur upar se li hui tasveerein hain (`static/nature.js`).
 - Photos ke liye `.streamlit/config.toml` me `enableStaticServing = true` zaroori hai. Silt aur paani ki lehrein code se bante hain.
 - Geometry Python (`viz_three.py`) hydraulic design se banata hai, isliye 3D hamesha design ke exact section se match karta hai.
 - Browser me WebGL chahiye (Chrome, Edge, Firefox sab me hota hai).
@@ -84,11 +85,15 @@ Browser me `http://localhost:8501` khulega.
 | Paani ki velocity | Log law, u = (u*/k) ln(d/z0), mean = Manning V | Mean = V, surface coefficient 0.75 se 0.92 ke beech |
 | Silt ke daane | Fall velocity + turbulent mixing (random walk) | Rouse profile |
 | Lehrein | Gravity-capillary dispersion relation | Formula seedha use hota hai |
+| Lehron ki dhalaan | Cox-Munk slope variance, hawa 0 m/s maani hai | Dhalaan ka variance formula jitna |
+| Paani ka rang aur saaf-pan | Paani aur silt light ko sokhte aur bikherte hain (Pope-Fry, Babin, Kirk); silt load 28 se 500 g/m³ maana hai | Silt badhne pe kam dikhta hai, rang bhoora hota hai |
+| Paani me parchhai | Fresnel (n = 1.333); neeche ki zameen Snell ke mudi kiran se | Formula seedha use hota hai |
+| Paani ki satah ke nishaan | Har jagah apni surface velocity se chalte hain (log law): beech me tez, kinaare dheere | Velocity field upar test hoti hai |
 | Patthar ki lehrein | Cauchy-Poisson deep-water waves, wavenumber = g t²/4r² | Formula seedha use hota hai |
 | Design tab ka paani | Wave equation, speed = sqrt(gA/T) | Formula seedha use hota hai |
 | Float | Weight, buoyancy, drag, added mass | Aadha dooba tairta hai, surface speed pakadta hai |
 
-Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daane jamne se bed khud nahi badalta.
+Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daane jamne se bed khud nahi badalta. Paani ke rang ka silt load maana hua hai, naapa hua nahi. Ped, khet aur mausam sirf nazaara hain, design se nahi aate.
 
 ## IS code checks (`iscodes.py`)
 

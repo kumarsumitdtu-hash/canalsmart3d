@@ -672,6 +672,11 @@ with tabs[4]:
 - Velocity in the section: log law of the wall, with its mean set to the Manning velocity
 - Silt grains: fall velocity against turbulent mixing (random walk), which gives the Rouse profile
 - Surface ripples: gravity-capillary dispersion relation, carried by the current
+- Ripple slopes: variance of Cox and Munk (1954) for still air
+- Water colour and clarity: absorption by water (Pope and Fry 1997), scattering by silt (Babin et al. 2003), fading of
+  daylight with depth (Kirk 1984). The silt load behind the colour, 28 to 500 g/m3, is assumed, not measured
+- Reflection and view into the water: Fresnel and Snell, refractive index 1.333
+- Trees, fields and sky in the 3D view are scenery and not part of the design
 - Rings where the water is tapped: Cauchy-Poisson deep-water waves, drawn higher than real
 - Water in the Design section: wave equation across the canal, speed sqrt(gA/T)
 - Float: weight, buoyancy, drag and added mass; mean velocity taken as 0.85 of the surface velocity
