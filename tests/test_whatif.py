@@ -1,0 +1,68 @@
+"""The What if scenarios, checked by hand on a rectangular canal and against each other on the others."""
+import math
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import hydraulics as h
+import whatif as wi
+
+RECT = h.rect_design(20, 1 / 5000, 0.015, 6.0)
+KENNEDY = h.kennedy_given_ratio(20, 6.0, 1.0, 0.02, 1.5)
+LINED = h.lined_design(20, 1 / 5000, 0.0165, "trapezoidal", 1.5)
+ALL = [RECT, KENNEDY, LINED, h.lacey(10, 1.0)]
+
+
+def test_every_scenario_has_its_text():
+    for lined, names in wi.SCENARIOS.items():
+        for name in names:
+            what, reasons = wi.ABOUT[name, lined]
+            assert what and reasons
+
+
+def test_rougher_canal_by_hand():
+    # Capacity goes with 1/n, for any section
+    for d in ALL:
+        r = h.silt_effect(d, 0.0, n=1.25 * d.n)
+        assert r.capacity == pytest.approx(0.8 * d.Q, rel=1e-3)
+        assert r.wl_rise > 0 and r.velocity < d.V
+
+
+@pytest.mark.parametrize("d", ALL)
+@pytest.mark.parametrize("share", [0.3, 0.7, 1.2])
+def test_discharge_goes_back_through_manning(d, share):
+    r = h.silt_effect(d, 0.0, freeboard=0.75, Q=share * d.Q)
+    A, P, R, _ = d.section.props(r.wl_same_q)
+    assert A / d.n * R ** (2 / 3) * math.sqrt(d.S) == pytest.approx(share * d.Q, rel=1e-3)
+    assert r.velocity == pytest.approx(share * d.Q / A, rel=1e-3)
+    assert (r.wl_rise > 0) == (share > 1)
+
+
+def test_too_much_water_levels():
+    full = wi.bank_full(KENNEDY, 0.75)
+    level = lambda q: wi.level_verdict(KENNEDY, h.silt_effect(KENNEDY, 0.0, 0, 0.75, Q=q), 0.75)[0]
+    half = h.manning_q(*KENNEDY.section.props(KENNEDY.D + 0.375)[:2], KENNEDY.n, KENNEDY.S)
+    assert [level(q) for q in (20.0, 0.99 * half, 1.01 * half, 0.999 * full, 1.001 * full)] == \
+        [wi.GOOD, wi.INFO, wi.WARN, wi.WARN, wi.BAD]
+
+
+def test_low_discharge_follows_kennedy():
+    for d, lined in ((KENNEDY, False), (LINED, True)):
+        for q in (2.0, 10.0, 18.0):
+            r = h.silt_effect(d, 0.0, 0, 0.75, Q=q)
+            slow = r.velocity / (0.55 * r.wl_same_q ** 0.64) < (1.0 if lined else 0.9)
+            assert (wi.low_verdict(d, r, lined)[0] == wi.WARN) == slow
+
+
+def test_steps_agree_with_the_result():
+    for d in ALL:
+        silted = h.silt_effect(d, 0.2, freeboard=0.75)
+        text = " ".join(wi.steps(d, silted, 0.75))
+        for value in (f"{silted.capacity:.2f} cumecs", f"rise of {silted.wl_rise:.2f} m", f"{h.silt_volume_per_km(d, 0.2):,.0f} m³"):
+            assert value in text
+        low = h.silt_effect(d, 0.0, freeboard=0.75, Q=0.5 * d.Q)
+        text = " ".join(wi.steps(d, low, 0.75))
+        assert f"fall of {-low.wl_rise:.2f} m" in text and f"V/V0 = {wi.critical_ratio(d, low):.2f}" in text
+        assert "Silt" not in text and "Freeboard" not in text

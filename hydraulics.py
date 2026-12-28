@@ -386,27 +386,31 @@ class SiltResult:
     n: float
     capacity: float          # Q possible at design FSL
     capacity_loss_pct: float
-    wl_same_q: float         # water level (above original bed) for design Q
+    wl_same_q: float         # water level (above original bed) that carries Q
     wl_rise: float
     freeboard_left: float
     velocity: float
     area: float
     overtopping: bool
+    Q: float                 # discharge that enters the canal
 
 
-def silt_effect(des: Design, silt: float, n_increase_pct: float = 0.0, freeboard: float = 0.5, n: float | None = None):
+def silt_effect(des: Design, silt: float, n_increase_pct: float = 0.0, freeboard: float = 0.5, n: float | None = None,
+                Q: float | None = None):
+    """Canal with silt, another n or another discharge Q. None keeps the design value."""
+    Q = Q or des.Q
     n2 = (n or des.n) * (1 + n_increase_pct / 100.0)       # n: the user's own value in place of the design's
     A, P, _, _ = des.section.props(des.D, silt)
     cap = manning_q(A, P, n2, des.S)
     bank = des.D + freeboard
-    wl = normal_depth(des.section, des.Q, n2, des.S, silt, hmax=des.section.y[-1] - 0.01)
+    wl = normal_depth(des.section, Q, n2, des.S, silt, hmax=des.section.y[-1] - 0.01)
     A2 = des.section.props(wl, silt)[0] if math.isfinite(wl) else float("nan")
     return SiltResult(
         silt=silt, n=n2, capacity=cap,
         capacity_loss_pct=100 * (1 - cap / des.Q),
         wl_same_q=wl, wl_rise=wl - des.D, freeboard_left=bank - wl,
-        velocity=des.Q / A2 if A2 and A2 > 0 else float("nan"), area=A2,
-        overtopping=wl > bank,
+        velocity=Q / A2 if A2 and A2 > 0 else float("nan"), area=A2,
+        overtopping=wl > bank, Q=Q,
     )
 
 
@@ -421,29 +425,6 @@ def silt_volume_per_km(des: Design, silt: float) -> float:
 def silt_at_capacity(des: Design, percent: float) -> float:
     """Silt depth (m) at which the capacity has fallen to this percentage of the design discharge."""
     return _bisect(lambda s: silt_effect(des, s).capacity - des.Q * percent / 100, 0.0, 0.999 * des.D, iters=40)
-
-
-def silt_steps(des: Design, r: SiltResult, freeboard: float) -> list[str]:
-    """Working of `silt_effect` and `silt_volume_per_km`, in words."""
-    A0, P0, R0, _ = des.section.props(des.D)
-    A, P, R, _ = des.section.props(des.D, r.silt)
-    steps = [
-        f"Silt on the bed: s = {r.silt:.2f} m, so {des.D - r.silt:.2f} m of the {des.D:.2f} m depth is left for water",
-        f"As designed: A = {A0:.2f} m², P = {P0:.2f} m, R = A/P = {R0:.3f} m, Q = {des.Q:g} cumecs",
-        f"With silt, water at the design level: A = {A:.2f} m², P = {P:.2f} m, R = {R:.3f} m",
-        f"Manning: Q = (1/n) A R^(2/3) S^(1/2) with n = {r.n:.4f}, S = 1 in {1 / des.S:,.0f}: Q = {r.capacity:.2f} cumecs, "
-        f"which is {100 * r.capacity / des.Q:.1f}% of the design",
-    ]
-    if math.isfinite(r.wl_same_q):
-        steps.append(f"To carry {des.Q:g} cumecs the water must stand {r.wl_same_q:.2f} m above the design bed, "
-                     f"a rise of {r.wl_rise:.2f} m (Manning again, solved for the depth)")
-        steps.append(f"Freeboard left = {freeboard:.2f} - {r.wl_rise:.2f} = {r.freeboard_left:.2f} m"
-                     + (". It is negative, so the water goes over the banks" if r.overtopping else ""))
-    else:
-        steps.append(f"{des.Q:g} cumecs does not fit in this section at any water level")
-    volume = silt_volume_per_km(des, r.silt)
-    steps.append(f"Silt to remove = silted area x 1000 m = {volume / 1000:.3f} x 1000 = {volume:,.0f} m³ per km")
-    return steps
 
 
 # ---------------------------------------------------------------------------

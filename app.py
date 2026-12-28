@@ -30,6 +30,7 @@ import palette
 import viz
 import viz3d
 import viz_three
+import whatif as wi
 
 st.set_page_config(page_title="CanalSmart 3D", layout="wide")
 st.html(anim.header())
@@ -418,7 +419,7 @@ with tabs[2]:
 
 
 # ---------------------------------------------------------------------------
-# What if silt settles while the canal is running?
+# What if conditions change after the canal is built?
 # ---------------------------------------------------------------------------
 MEASURED, BY_YEARS = "Measured bed levels", "Years and silting rate"
 
@@ -433,7 +434,8 @@ def silt_inputs():
             old = st.number_input("Design bed level (m)", -500.0, 9000.0, None, 0.05, key="wi_old", placeholder="e.g. 100.00")
         with b:
             new = st.number_input("Bed level today (m)", -500.0, 9000.0, None, 0.05, key="wi_new", placeholder="e.g. 100.30")
-        st.caption(iscodes.SILT_SURVEY)
+        if not lined:
+            st.caption(iscodes.SILT_SURVEY)
         return (None if old is None or new is None else round(new - old, 4)), None
     with a:
         years = st.number_input("Years since the last cleaning", 0.0, 100.0, None, 1.0, key="wi_years", format="%g",
@@ -445,99 +447,204 @@ def silt_inputs():
     return (None if years is None or rate is None else years * rate / 100), rate and rate / 100
 
 
-@st.fragment
-def what_if_tab(des, freeboard, lined):
-    for key in [k for k in state if k.startswith("wi_")]:
-        state[key] = state[key]         # keep the fields of the method that is not on show
-    st.subheader("What if silt settles in this canal?")
-    st.write("A canal is designed to be non-silting: its water should be fast enough to carry the silt along. "
-             "Silt can still settle while the canal is in use, for example when the river brings much more silt in the monsoon, "
-             "when the canal runs below its design discharge, or when weeds slow the water. "
-             "Enter how much silt has settled. This tab then shows how much discharge the canal has lost, how far the "
-             "water rises, how much freeboard is left and how much silt has to be removed.")
-    st.caption(iscodes.silt_cause(lined))
+def least_capacity(label):
+    return st.number_input(label, 10, 99, 80, 5, key="wi_least", help="Your own choice. No IS code gives this limit.")
 
+
+def show_metrics(values):
+    with st.container(horizontal=True, gap="medium"):
+        for label, value in values:
+            st.metric(label, value, width="content")
+
+
+def before_and_after(des, r, freeboard):
+    a, b = st.columns(2)
+    a.plotly_chart(viz.section_2d(des, 0.0, des.D, freeboard, f"Before: {des.Q:g} cumecs, as designed"), width="stretch",
+                   key="wi_before")
+    b.plotly_chart(viz.section_2d(des, r.silt, min(r.wl_same_q, des.D + freeboard), freeboard, f"After: {r.Q:g} cumecs"),
+                   width="stretch", key="wi_after")
+    st.caption("Heights are drawn twice as large as widths."
+               + (" The water does not fit between the banks, so it is drawn up to the top." if r.overtopping else ""))
+
+
+def curve(x, y, now, title, x_title, y_title, hover, limits, x_range=None):
+    """Line with the present state marked. limits: (height, colour, text)."""
+    fig = go.Figure(go.Scatter(x=x, y=y, mode="lines", line=dict(color=palette.WATER, width=3), fill="tozeroy",
+                               fillcolor="rgba(23,126,143,0.12)", hovertemplate=hover))
+    fig.add_trace(go.Scatter(x=[now[0]], y=[now[1]], mode="markers+text", text=["Now"], textposition="top center",
+                             marker=dict(size=13, color=palette.SILT), hovertemplate="Now: " + hover))
+    for at, color, text in limits:
+        fig.add_hline(y=at, line_dash="dash", line_color=color, annotation_text=text, annotation_position="bottom left")
+    fig.update_layout(title=title, height=360, showlegend=False, xaxis_title=x_title, yaxis_title=y_title,
+                      yaxis_rangemode="tozero", xaxis_range=x_range)
+    st.plotly_chart(fig, width="stretch", key="wi_curve")
+
+
+def rise_metrics(r, freeboard):
+    return [("Water rises by", f"{max(0.0, r.wl_rise):.2f} m" if math.isfinite(r.wl_rise) else "Over the bank"),
+            ("Freeboard left", f"{max(0.0, r.freeboard_left):.2f} of {freeboard:.2f} m")]
+
+
+def silt_scenario(des, freeboard, lined):
     with st.container(border=True):
         silt, rate = silt_inputs()
         a, b = st.columns(2)
         with a:
-            least = st.number_input("Clean the canal when capacity falls below (% of design)", 10, 99, 80, 5, key="wi_least",
-                                    help="Your own choice. No IS code gives this limit.")
+            least = least_capacity("Clean the canal when capacity falls below (% of design)")
         with b:
             price = st.number_input("Cost of removing silt (Rs per m³), if you know it", 0.0, 1e5, None, 10.0, key="wi_price",
                                     format="%g", placeholder="Optional")
     if silt is None:
-        st.info("Fill in both values to see what the silt does to this canal.")
-        return
+        return st.info("Fill in both values to see what the silt does to this canal.")
     if silt < 0:
-        st.warning(f"The bed today is {-silt * 100:.0f} cm below the design level, so the bed has scoured. "
-                   "This tab is only for silt above the design bed.")
-        return
+        return st.warning(f"The bed today is {-silt * 100:.0f} cm below the design level, so the bed has scoured. "
+                          "This scenario is only for silt above the design bed.")
     if silt > 0.95 * des.D:
-        st.error(f"{silt * 100:.0f} cm of silt fills this canal, which is {des.D * 100:.0f} cm deep. Check the values.")
-        return
-
+        return st.error(f"{silt * 100:.0f} cm of silt fills this canal, which is {des.D * 100:.0f} cm deep. Check the values.")
     r = h.silt_effect(des, silt, 0, freeboard)
     volume = h.silt_volume_per_km(des, silt)
-    cap_pct = 100 - r.capacity_loss_pct
-    loss = max(0.0, r.capacity_loss_pct)
+    st.subheader("What happens")
+    level, text = wi.capacity_verdict(
+        des, r, least, f"{silt * 100:.0f} cm of silt",
+        f"Remove the silt: {volume:,.0f} m³ per km" + (f", about Rs {volume * price:,.0f} per km." if price else "."),
+        ", but a lined canal should normally be kept free of silt." if lined else ", so cleaning can wait.")
+    getattr(st, level)(text)
+    show_metrics([("Silt on the bed", f"{silt * 100:.0f} cm"), ("Capacity now", f"{r.capacity:.1f} cumecs"),
+                  ("Capacity lost", f"{max(0.0, r.capacity_loss_pct):.0f}%"), *rise_metrics(r, freeboard),
+                  ("Silt to remove", f"{volume:,.0f} m³/km"),
+                  *([("Cost of cleaning", f"Rs {volume * price:,.0f}/km")] if price else [])])
+    before_and_after(des, r, freeboard)
     limit = h.silt_at_capacity(des, least)
-
-    st.subheader("What it does")
-    found = f"{silt * 100:.0f} cm of silt cuts the capacity by {loss:.0f}%, from {des.Q:g} to {r.capacity:.1f} cumecs."
-    remove = f"Remove the silt: {volume:,.0f} m³ per km" + (f", about Rs {volume * price:,.0f} per km." if price else ".")
-    if silt == 0:
-        st.success("No silt has settled. The canal carries its design discharge.")
-    elif r.overtopping:
-        st.error(f"{found} The design discharge no longer fits: the water would go over the banks. {remove}")
-    elif cap_pct < least:
-        st.warning(f"{found} That is below your limit of {least}%. {remove}")
-    else:
-        st.success(f"{found} That is within your limit of {least}%"
-                   + (", but a lined canal should normally be kept free of silt." if lined else ", so cleaning can wait."))
-    with st.container(horizontal=True, gap="medium"):
-        for label, value in [("Silt on the bed", f"{silt * 100:.0f} cm"),
-                             ("Capacity now", f"{r.capacity:.1f} cumecs"),
-                             ("Capacity lost", f"{loss:.0f}%"),
-                             ("Water rises by", f"{max(0.0, r.wl_rise):.2f} m" if math.isfinite(r.wl_rise) else "Over the bank"),
-                             ("Freeboard left", f"{max(0.0, r.freeboard_left):.2f} of {freeboard:.2f} m"),
-                             ("Silt to remove", f"{volume:,.0f} m³/km"),
-                             *([("Cost of cleaning", f"Rs {volume * price:,.0f}/km")] if price else [])]:
-            st.metric(label, value, width="content")
-    code_fb, clause = iscodes.min_freeboard(des.Q, lined)
-    if 0 <= r.freeboard_left < code_fb - 0.005:
-        st.caption(f"The freeboard left is less than the {code_fb:.2f} m of {clause}.")
-
-    a, b = st.columns(2)
-    a.plotly_chart(viz.section_2d(des, 0.0, des.D, freeboard, "Before: as designed"), width="stretch", key="wi_before")
-    b.plotly_chart(viz.section_2d(des, silt, min(r.wl_same_q, des.D + freeboard), freeboard, "After: with the silt"),
-                   width="stretch", key="wi_after")
-    st.caption(f"Both carry {des.Q:g} cumecs" + (", but after silting the water does not fit between the banks" if r.overtopping else "")
-               + ". Heights are drawn twice as large as widths.")
-
     per_x = rate or 0.01                # metres of silt for one unit of the x axis: a year, or a centimetre
-    unit = "years" if rate else "cm"
     depths = np.linspace(0, min(0.95 * des.D, 1.4 * max(silt, limit)), 60)
-    caps = [h.silt_effect(des, s).capacity for s in depths]
-    fig = go.Figure(go.Scatter(x=depths / per_x, y=caps, mode="lines", line=dict(color=palette.WATER, width=3),
-                               fill="tozeroy", fillcolor="rgba(23,126,143,0.12)",
-                               hovertemplate=f"%{{x:.1f}} {unit}: %{{y:.1f}} cumecs<extra></extra>"))
-    fig.add_trace(go.Scatter(x=[silt / per_x], y=[r.capacity], mode="markers+text", text=["Now"], textposition="top right",
-                             marker=dict(size=13, color=palette.SILT), hovertemplate="Now: %{y:.1f} cumecs<extra></extra>"))
-    fig.add_hline(y=des.Q * least / 100, line_dash="dash", line_color=palette.ALERT, annotation_text=f"Your limit, {least}% of design",
-                  annotation_position="bottom left")
-    fig.update_layout(title="Capacity as the silt builds up", height=360, showlegend=False,
-                      xaxis_title="Years since the last cleaning" if rate else "Silt on the bed (cm)",
-                      yaxis_title="Capacity (cumecs)", yaxis_rangemode="tozero")
-    st.plotly_chart(fig, width="stretch", key="wi_curve")
+    curve(depths / per_x, [h.silt_effect(des, s).capacity for s in depths], (silt / per_x, r.capacity),
+          "Capacity as the silt builds up", "Years since the last cleaning" if rate else "Silt on the bed (cm)",
+          "Capacity (cumecs)", f"%{{x:.1f}} {'years' if rate else 'cm'}, %{{y:.1f}} cumecs<extra></extra>",
+          [(des.Q * least / 100, palette.ALERT, f"Your limit, {least}% of design")])
     st.write(f"This canal reaches your limit at about {limit * 100:.0f} cm of silt"
              + (f", {limit / rate:.1f} years after a cleaning at {rate * 100:g} cm per year." if rate else "."))
+    return r, ("Assumed: the silt lies level over the whole bed, along the whole reach, and n and the bed slope stay as designed. "
+               + iscodes.silt_rule(lined))
 
-    st.subheader("Step-by-step solution")
-    for i, step in enumerate(h.silt_steps(des, r, freeboard), 1):
-        st.markdown(f"{i}. {step}")
-    st.caption("Assumed: the silt lies level over the whole bed, along the whole reach, and the roughness n and bed slope stay as "
-               "designed. " + iscodes.silt_rule(lined))
+
+def rough_scenario(des, freeboard, weeds):
+    """Weeds or an old lining: the user gives the n of today."""
+    with st.container(border=True):
+        a, b = st.columns(2)
+        with a:
+            n = st.number_input("Roughness n with the weeds" if weeds else "Roughness n of the old lining", 0.010, 0.150, None, 0.001,
+                                format="%.4f", key="wi_n_weeds" if weeds else "wi_n_old", placeholder="e.g. 0.035" if weeds else "Enter value")
+            st.caption((iscodes.WEEDS_HINT if n is None else iscodes.weeds_for(n)) if weeds else
+                       wi.aged_n_hint(case.lining))
+        with b:
+            least = least_capacity("Clear the weeds when capacity falls below (% of design)" if weeds else
+                                   "Repair the lining when capacity falls below (% of design)")
+    st.caption(f"This canal is designed with n = {des.n:.4f}.")
+    if n is None:
+        return st.info("Fill in n to see what it does to this canal.")
+    if n <= des.n:
+        return st.warning(f"n = {n:.4f} is not rougher than the design, n = {des.n:.4f}. Enter a larger n.")
+    r = h.silt_effect(des, 0.0, 0, freeboard, n)
+    st.subheader("What happens")
+    level, text = wi.capacity_verdict(des, r, least, "The weeds" if weeds else "The old lining",
+                                      "Clear the weeds." if weeds else "Repair the lining.",
+                                      ", so clearing can wait." if weeds else ", so repair can wait.")
+    getattr(st, level)(text.replace("The weeds cuts", "The weeds cut"))
+    show_metrics([("Roughness n", f"{n:.4f}"), ("Capacity now", f"{r.capacity:.1f} cumecs"),
+                  ("Capacity lost", f"{r.capacity_loss_pct:.0f}%"), *rise_metrics(r, freeboard),
+                  *([("Velocity", f"{r.velocity:.2f} m/s")] if math.isfinite(r.velocity) else [])])
+    if math.isfinite(r.velocity):
+        ratio, need = wi.critical_ratio(des, r), wi.slowest_ratio(not weeds)
+        if ratio < need:
+            st.write(f"The water also slows from {des.V:.2f} to {r.velocity:.2f} m/s. V/V0 is {ratio:.2f}, below {need:g} "
+                     f"({'this app' + chr(39) + 's own limit' if weeds else 'IS 10430, cl 8.8.4'}), so silt is likely to settle too.")
+    before_and_after(des, r, freeboard)
+    n_limit = des.n * 100 / least
+    ns = np.linspace(des.n, 1.2 * max(n, n_limit), 60)
+    curve(ns, des.Q * des.n / ns, (n, r.capacity), "Capacity as the canal gets rougher", "Roughness n", "Capacity (cumecs)",
+          "n = %{x:.4f}, %{y:.1f} cumecs<extra></extra>",
+          [(des.Q * least / 100, palette.ALERT, f"Your limit, {least}% of design")], [des.n, ns[-1]])
+    st.write(f"This canal reaches your limit at n = {n_limit:.4f}.")
+    return r, ("Assumed: the same n over the whole section, and no silt on the bed. The limit is your own choice, "
+               "not a limit from the code.")
+
+
+def discharge_scenario(des, freeboard, lined, excess):
+    """Too much or too little water: the user gives the discharge."""
+    full = wi.bank_full(des, freeboard)
+    with st.container(border=True):
+        q = st.number_input("Discharge that enters the canal (cumecs)" if excess else "Discharge the canal gets (cumecs)", 0.01, 2000.0,
+                            None, 0.5, key="wi_q_high" if excess else "wi_q_low", format="%g", width=360,
+                            placeholder=f"e.g. {des.Q * (1.2 if excess else 0.5):.3g}")
+        st.caption(f"The design discharge is {des.Q:g} cumecs.")
+    if q is None:
+        return st.info("Fill in the discharge to see what it does to this canal.")
+    if (q <= des.Q) if excess else (q >= des.Q):
+        return st.warning(f"{q:g} cumecs is not {'more' if excess else 'less'} than the design discharge. "
+                          f"For that, choose {wi.LOW if excess else wi.EXCESS} above.")
+    r = h.silt_effect(des, 0.0, 0, freeboard, Q=q)
+    st.subheader("What happens")
+    level, text = wi.level_verdict(des, r, freeboard) if excess else wi.low_verdict(des, r, lined)
+    getattr(st, level)(text)
+    values = [("Discharge", f"{q:g} cumecs"), ("Share of design", f"{100 * q / des.Q:.0f}%")]
+    if excess:
+        values += rise_metrics(r, freeboard) + [("Full to the bank top at", f"{full:.1f} cumecs")]
+    else:
+        values += [("Water falls by", f"{-r.wl_rise:.2f} m"), ("Depth now", f"{r.wl_same_q:.2f} m"),
+                   ("V/V0", f"{wi.critical_ratio(des, r):.2f}")]
+    if not r.overtopping:
+        values.append(("Velocity", f"{r.velocity:.2f} m/s"))
+    show_metrics(values)
+    if excess and not r.overtopping:
+        v_max = iscodes.LININGS[case.lining][2] if case.lining else None
+        ratio = wi.critical_ratio(des, r)
+        if v_max and r.velocity > v_max:
+            st.write(f"The water is also faster than the {v_max:g} m/s that IS 10430, cl 8.8.5 allows for this lining.")
+        elif not lined and ratio > 1.1:
+            st.write(f"V/V0 is {ratio:.2f}, above 1.1 (this app's own limit), so the bed also tends to scour.")
+    before_and_after(des, r, freeboard)
+    bank = des.D + freeboard
+    levels = np.linspace(0.02 * des.D, bank, 60)
+    flows = [h.manning_q(*des.section.props(y)[:2], des.n, des.S) for y in levels]
+    curve(flows, levels, (min(q, full), min(r.wl_same_q, bank)), "Water level at each discharge", "Discharge (cumecs)",
+          "Height above bed (m)", "%{x:.1f} cumecs, %{y:.2f} m<extra></extra>",
+          [(des.D, palette.WATER, "Design level"), (bank, palette.ALERT, "Top of bank")])
+    return r, "Assumed: steady, uniform flow, with n as designed and a clean bed. A sudden wave can rise higher."
+
+
+@st.fragment
+def what_if_tab(des, freeboard, lined):
+    for key in [k for k in state if k.startswith("wi_")]:
+        state[key] = state[key]         # keep the fields that are not on show
+    st.subheader("What if conditions change after the canal is built?")
+    st.write("A canal is designed for one discharge, a clean bed and one roughness. In use, these change. "
+             f"Choose what changes in {AN[inputs['surface']].replace(' (earth)', '')} canal, enter your value, and see what happens to it.")
+    st.caption(wi.BASIS[lined])
+    options = wi.SCENARIOS[lined]
+    if state.get("wi_scenario") not in options:
+        state["wi_scenario"] = options[0]
+    pick = st.segmented_control("What changes?", options, key="wi_scenario", required=True)
+
+    what, reasons = wi.ABOUT[pick, lined]
+    st.markdown(f"**What if {wi.QUESTION[pick]}?** {what}")
+    st.markdown("Why it happens:\n" + "\n".join(f"- {reason}" for reason in reasons))
+    if inputs["surface"] == dz.RCC:
+        st.caption(wi.RECTANGULAR)
+
+    if pick == wi.SILT:
+        result = silt_scenario(des, freeboard, lined)
+    elif pick in (wi.WEEDS, wi.OLD):
+        result = rough_scenario(des, freeboard, pick == wi.WEEDS)
+    else:
+        result = discharge_scenario(des, freeboard, lined, pick == wi.EXCESS)
+    if isinstance(result, tuple):
+        r, assumed = result
+        code_fb, clause = iscodes.min_freeboard(des.Q, lined)
+        if pick != wi.EXCESS and 0 <= r.freeboard_left < code_fb - 0.005:
+            st.caption(f"The freeboard left is less than the {code_fb:.2f} m of {clause}.")
+        st.subheader("Step-by-step solution")
+        st.markdown("\n".join(f"{i}. {step}" for i, step in enumerate(wi.steps(des, r, freeboard), 1)))
+        st.caption(assumed)
 
 
 with tabs[3]:
@@ -601,7 +708,9 @@ with tabs[5]:
 - Lacey: V, R, A, P, S (Garg eqs 4.23 to 4.28), silt factor f = 1.76 sqrt(d) (eq 4.24, Table 4.6)
 - Lined sections with rounded corners (Garg art 5.5, IS 10430), Manning's formula
 - Silting: flat deposit of thickness s inside the designed section; capacity by Manning with the
-  design-calibrated n. The What if tab takes the silt depth from the user and does not predict it
+  design-calibrated n
+- What if: Manning with one thing changed, the silt, n or discharge. The user gives the change, the app does not
+  predict it. Silting at low discharge is judged by Kennedy's V/V0
 - Sediment transport mode: Rouse number w / (0.4 u*), fall velocity by Ferguson and Church (2004)
 - 3D design: the same Manning model runs in the browser and is tested against the Python one
 - Gate wave: Saint-Venant equations, finite volumes with HLL fluxes, shown 30 times faster than real

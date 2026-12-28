@@ -34,10 +34,12 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
-4. **What if**: canal non-silting design hui hai, phir bhi silt jam jaye to kya hoga? Upar description hai, phir user silt batata hai:
-   naape hue bed level se (design aur aaj ka), ya saal aur cm per saal se. App capacity loss, paani ka chadhna, bacha freeboard,
-   nikaalne wali silt (m³ per km), safai ka kharcha, pehle aur baad ka section, aur step-by-step solution deti hai.
-   Silting rate, safai ki limit aur rate user ki apni values hain, kisi IS code se nahi.
+4. **What if**: canal banne ke baad halat badle to kya hoga? Scenario canal ke type se aate hain:
+   - Unlined: silt jamna, weeds, zyada paani, kam discharge.
+   - Lined aur RCC: silt jamna, zyada paani, kam discharge, purani lining. (Lined me weeds nahi, kyunki IS 10430 uska n nahi deta.)
+   - Har scenario me: description, kyun hota hai (IS clause ke saath), user ki values, result, pehle aur baad ka section, graph, step-by-step solution.
+   - Silting rate, purani lining ka n, aur safai ki limit user ki apni values hain, kisi IS code se nahi.
+   Texts aur calculation: `whatif.py`.
 5. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio aur break-even lining cost (default = Example 5.1).
 6. **About**: methods aur limitations.
 

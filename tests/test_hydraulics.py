@@ -136,11 +136,3 @@ def test_silt_at_capacity():
             s = h.silt_at_capacity(d, pct)
             assert 0 < s < d.D
             assert close(h.silt_effect(d, s).capacity, d.Q * pct / 100, 0.001)
-
-
-def test_silt_steps_agree_with_the_result():
-    d = h.lacey(10, 1.0)
-    r = h.silt_effect(d, 0.2, freeboard=0.75)
-    text = " ".join(h.silt_steps(d, r, 0.75))
-    for value in (f"{r.capacity:.2f} cumecs", f"rise of {r.wl_rise:.2f} m", f"{h.silt_volume_per_km(d, 0.2):,.0f} m³"):
-        assert value in text

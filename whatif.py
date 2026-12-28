@@ -1,0 +1,175 @@
+"""What if conditions change after the canal is built? Texts, results and working of the What if tab. No Streamlit here.
+
+A scenario changes one thing: the silt on the bed, the roughness n, or the discharge. `hydraulics.silt_effect` does the
+calculation. Clause numbers were checked on the printed pages of the codes.
+"""
+from __future__ import annotations
+
+import math
+
+import hydraulics as h
+import iscodes
+
+SILT, WEEDS, EXCESS, LOW, OLD = "Silt settles", "Weeds grow", "Too much water", "Low discharge", "Lining gets old"
+SCENARIOS = {False: [SILT, WEEDS, EXCESS, LOW], True: [SILT, EXCESS, LOW, OLD]}      # by lined
+
+QUESTION = {SILT: "silt settles on the bed", WEEDS: "weeds grow in the canal", EXCESS: "too much water comes in",
+            LOW: "the discharge is low", OLD: "the lining gets old"}
+
+# Why any of this is asked of a canal that was designed to be stable.
+BASIS = {
+    False: "IS 7112:2002, Annex A, A-1.1 (p. 4): \"In practice true regime conditions do not develop because of variations in "
+           "discharge and sediment rates.\"",
+    True: "IS 4839 (Part 2):1992, cl 3.1 (p. 1): the discharge of a lined canal may fall because of silt, cracked lining, "
+          "failed drainage, weeds, algae and moss, seepage and evaporation.",
+}
+
+# (scenario, lined) -> what happens, reasons. A reason without a clause is general irrigation practice.
+ABOUT = {
+    (SILT, False): (
+        "The canal is designed so that its water carries the silt along. If silt still settles, it takes up part of the section. "
+        "The canal then carries less, and the same discharge stands higher.",
+        ["Run-of-river canals are likely to drop silt in their distributaries and minors (IS 4839 Part 1, cl 2.3)",
+         "The section is too large or the slope too flat for the discharge (IS 7112, A-1.1)",
+         "Weeds cause silt to deposit (IS 4839 Part 1, cl 2.2.3)",
+         "The river brings more or coarser silt in the monsoon"]),
+    (SILT, True): (
+        "Normally no silt should settle in a lined canal. If it does, it takes up part of the section. The canal then carries less, "
+        "and the same discharge stands higher.",
+        ["The canal runs below its design discharge, so the water is slow (IS 4839 Part 2, cl 3.1.1)",
+         "The river brings more or coarser silt in the monsoon",
+         "Water is held up behind a regulator"]),
+    (WEEDS, False): (
+        "Weeds make the canal rougher, so n goes up. The water slows down, the canal carries less and the same discharge stands higher.",
+        ["Silt-free water from a reservoir generally leads to weed growth (IS 4839 Part 1, cl 2.2.3.3)",
+         "Slow or shallow water lets sunlight reach the bed",
+         "Weeds are not cleared in time"]),
+    (EXCESS, False): (
+        "More water than the design discharge enters the canal. The level rises into the freeboard, and at some discharge it goes over "
+        "the banks.",
+        ["Rain water flows in, or a regulator changes the level. The freeboard is there for this (IS 7112, cl 4.3)",
+         "Flood in the river, or a gate opened too far",
+         "Channels further down are closed suddenly"]),
+    (EXCESS, True): (
+        "More water than the design discharge enters the canal. The level rises into the freeboard, and at some discharge it goes over "
+        "the top of the lining.",
+        ["Flood in the river, or a gate opened too far",
+         "Heavy rain drains into the canal",
+         "Channels further down are closed suddenly"]),
+    (LOW, False): (
+        "The canal gets less water than it was designed for. The level falls and the water slows down. If it is too slow for its silt, "
+        "silt starts to settle.",
+        ["Discharge varies in practice (IS 7112, A-1.1)",
+         "The river is low in the dry season",
+         "Crops need less water in some months"]),
+    (LOW, True): (
+        "The canal gets less water than it was designed for. The level falls and the water slows down. The code warns that silt settles "
+        "on the bed at such low discharges.",
+        ["Crop demand changes from month to month (IS 4839 Part 2, cl 3.1.1)",
+         "The river is low in the dry season"]),
+    (OLD, True): (
+        "As a lining deteriorates it gets rougher, so n goes up and the canal carries less (IS 10430, cl 4.1.2).",
+        ["Sediment wears the surface (IS 10430, cl 4.1.3)",
+         "Joints lose their filler and weeds grow in them (IS 4839 Part 2, cl 3.3)",
+         "Algae and moss grow on the lining (IS 4839 Part 2, cl 3.1)"]),
+}
+
+RECTANGULAR = "IS 10430 does not cover a rectangular section. The clauses for lined canals are used here as a guide."
+
+
+def aged_n_hint(lining: str | None) -> str:
+    where = "IS 10430:2000, Table 1"
+    if lining:
+        lo, hi, _ = iscodes.LININGS[lining]
+        given = f"{where} gives n = {lo:.3f} to {hi:.3f} for this lining"
+    else:
+        given = f"{where} gives n = 0.015 to 0.020 for concrete"
+    return f"{given}, and says to consider its age. It gives no separate n for an old lining, so this is your own value."
+
+
+def critical_ratio(des: h.Design, r: h.SiltResult) -> float:
+    """Kennedy's V/V0 of the changed canal. For a lined canal m = 1, as in the IS code check."""
+    return r.velocity / h.kennedy_v0(r.wl_same_q - r.silt, des.extra.get("m", 1.0))
+
+
+def slowest_ratio(lined: bool) -> float:
+    """V/V0 below which silt is taken to settle: IS 10430 cl 8.8.4 for lined canals, the app's own 0.9 for unlined."""
+    return 1.0 if lined else 0.9
+
+
+def bank_full(des: h.Design, freeboard: float) -> float:
+    """Discharge (cumecs) of the clean canal when it is full to the top of the bank."""
+    return h.manning_q(*des.section.props(des.D + freeboard)[:2], des.n, des.S)
+
+
+GOOD, INFO, WARN, BAD = "success", "info", "warning", "error"
+
+
+def level_verdict(des: h.Design, r: h.SiltResult, freeboard: float) -> tuple[str, str]:
+    """For too much water. Same limits as flowStatus in static/hydro.js."""
+    if r.overtopping:
+        return BAD, f"{r.Q:g} cumecs goes over the bank. The canal can carry at most {bank_full(des, freeboard):.1f} cumecs."
+    left = f"{r.freeboard_left:.2f} m of the {freeboard:.2f} m freeboard is left."
+    if r.freeboard_left < 0.5 * freeboard:
+        return WARN, f"{r.Q:g} cumecs stays inside the banks, but less than half the freeboard is left: {left[:-9]}."
+    if r.wl_same_q > des.D + 0.01:
+        return INFO, f"{r.Q:g} cumecs stays inside the banks by using the freeboard. {left}"
+    return GOOD, f"{r.Q:g} cumecs stays inside the design section."
+
+
+def low_verdict(des: h.Design, r: h.SiltResult, lined: bool) -> tuple[str, str]:
+    """Whether the slower water can still carry its silt, by Kennedy's critical velocity."""
+    ratio, need = critical_ratio(des, r), slowest_ratio(lined)
+    slower = f"The water slows from {des.V:.2f} to {r.velocity:.2f} m/s and stands {-r.wl_rise:.2f} m lower."
+    source = "IS 10430, cl 8.8.4" if lined else "this app's own limit"
+    if ratio < need:
+        return WARN, f"{slower} V/V0 is {ratio:.2f}, below {need:g} ({source}), so silt is likely to settle."
+    warns = "IS 4839 (Part 2), cl 3.1.1 warns of silt at low discharge" if lined else "slow water can still drop silt"
+    return INFO, (f"{slower} V/V0 is {ratio:.2f}, not below {need:g} ({source}). This does not prove the canal stays clean: "
+                  f"Kennedy's V0 falls with the depth too, so the ratio changes little, and {warns}. Inspect the bed.")
+
+
+def capacity_verdict(des: h.Design, r: h.SiltResult, least: float, cause: str, cure: str, wait: str) -> tuple[str, str]:
+    """For silt, weeds and old lining: against the user's own limit of capacity (% of design)."""
+    if r.capacity_loss_pct < 0.05:
+        return GOOD, "The canal still carries its design discharge."
+    found = f"{cause} cuts the capacity by {r.capacity_loss_pct:.0f}%, from {des.Q:g} to {r.capacity:.1f} cumecs."
+    if r.overtopping:
+        return BAD, f"{found} The design discharge no longer fits: the water would go over the banks. {cure}"
+    if 100 - r.capacity_loss_pct < least:
+        return WARN, f"{found} That is below your limit of {least:g}%. {cure}"
+    return GOOD, f"{found} That is within your limit of {least:g}%{wait}"
+
+
+def steps(des: h.Design, r: h.SiltResult, freeboard: float) -> list[str]:
+    """Working of `hydraulics.silt_effect`, in words. Only the lines that this scenario needs."""
+    A0, P0, R0, _ = des.section.props(des.D)
+    A, P, R, _ = des.section.props(des.D, r.silt)
+    changed_q = abs(r.Q - des.Q) > 1e-9
+    out = [f"As designed: A = {A0:.2f} m², P = {P0:.2f} m, R = A/P = {R0:.3f} m, n = {des.n:.4f}, S = 1 in {1 / des.S:,.0f}, "
+           f"Q = {des.Q:g} cumecs"]
+    if r.silt:
+        out += [f"Silt on the bed: s = {r.silt:.2f} m, so {des.D - r.silt:.2f} m of the {des.D:.2f} m depth is left for water",
+                f"With silt, water at the design level: A = {A:.2f} m², P = {P:.2f} m, R = {R:.3f} m"]
+    if not changed_q:
+        out.append(f"Manning at the design level: Q = (1/n) A R^(2/3) S^(1/2) with n = {r.n:.4f}: Q = {r.capacity:.2f} cumecs, "
+                   f"which is {100 * r.capacity / des.Q:.1f}% of the design")
+    if math.isfinite(r.wl_same_q):
+        A2, P2, R2, _ = des.section.props(r.wl_same_q, r.silt)
+        out.append(f"To carry {r.Q:g} cumecs, Manning solved for the depth puts the water {r.wl_same_q:.2f} m above the design bed, "
+                   f"a {'rise' if r.wl_rise >= 0 else 'fall'} of {abs(r.wl_rise):.2f} m")
+        out.append(f"At that level A = {A2:.2f} m², R = {R2:.3f} m, V = Q/A = {r.velocity:.2f} m/s (design {des.V:.2f} m/s)")
+        if r.wl_rise > 0:
+            out.append(f"Freeboard left = {freeboard:.2f} - {r.wl_rise:.2f} = {r.freeboard_left:.2f} m"
+                       + (". It is negative, so the water goes over the banks" if r.overtopping else ""))
+        if r.Q < des.Q:
+            m = des.extra.get("m", 1.0)
+            v0 = h.kennedy_v0(r.wl_same_q, m)
+            out.append(f"Kennedy: V0 = 0.55 m y^0.64 = 0.55 x {m:.3g} x {r.wl_same_q:.2f}^0.64 = {v0:.2f} m/s, so "
+                       f"V/V0 = {r.velocity / v0:.2f} (at design discharge {des.V / h.kennedy_v0(des.D, m):.2f})")
+    else:
+        out.append(f"{r.Q:g} cumecs does not fit in this section at any water level")
+    if r.silt:
+        volume = h.silt_volume_per_km(des, r.silt)
+        out.append(f"Silt to remove = silted area x 1000 m = {volume / 1000:.3f} x 1000 = {volume:,.0f} m³ per km")
+    return out
