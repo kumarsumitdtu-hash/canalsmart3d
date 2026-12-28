@@ -34,7 +34,7 @@ def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=False, ve=1.5, 
     width = 2 * _half(des, des.D + freeboard)
     iy, iz = P["inner"]
     oy, oz = P["outer"]
-    base = -14.0                # deep enough that the block fills the view below the canal
+    base = -20.0                # deep enough that the block fills the view below the canal
     # full cut profile (left to right)
     fy = np.concatenate([-oy[::-1], -P["road"][::-1], iy, P["road"], oy])
     fz = np.concatenate([oz[::-1], [P["bank"]] * 2, iz, [P["bank"]] * 2, oz])
