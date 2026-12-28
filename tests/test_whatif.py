@@ -1,6 +1,7 @@
 """The What if scenarios, checked by hand on a rectangular canal and against each other on the others."""
 import math
 import os
+import re
 import sys
 
 import pytest
@@ -20,6 +21,8 @@ def test_every_scenario_has_its_text():
         for name in names:
             what, reasons = wi.ABOUT[name, lined]
             assert what and reasons
+            for reason in reasons:
+                assert re.search(r"(IS \d+.*cl \d|IS 7112, A-1\.1|\bp\. \d+)", reason), f"no source: {reason}"
 
 
 def test_rougher_canal_by_hand():

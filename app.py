@@ -628,6 +628,8 @@ def what_if_tab(des, freeboard, lined):
     what, reasons = wi.ABOUT[pick, lined]
     st.markdown(f"**What if {wi.QUESTION[pick]}?** {what}")
     st.markdown("Why it happens:\n" + "\n".join(f"- {reason}" for reason in reasons))
+    if "Garg" in what + " ".join(reasons):
+        st.caption(wi.GARG)
     if inputs["surface"] == dz.RCC:
         st.caption(wi.RECTANGULAR)
 

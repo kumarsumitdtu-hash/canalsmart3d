@@ -37,7 +37,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
 4. **What if**: canal banne ke baad halat badle to kya hoga? Scenario canal ke type se aate hain:
    - Unlined: silt jamna, weeds, zyada paani, kam discharge.
    - Lined aur RCC: silt jamna, zyada paani, kam discharge, purani lining. (Lined me weeds nahi, kyunki IS 10430 uska n nahi deta.)
-   - Har scenario me: description, kyun hota hai (IS clause ke saath), user ki values, result, pehle aur baad ka section, graph, step-by-step solution.
+   - Har scenario me: description, kyun hota hai (har reason ke saath IS clause ya Garg ka page), user ki values, result, pehle aur baad ka section, graph, step-by-step solution.
    - Silting rate, purani lining ka n, aur safai ki limit user ki apni values hain, kisi IS code se nahi.
    Texts aur calculation: `whatif.py`.
 5. **Lining economics**: Garg eqs 5.1 to 5.4 se B/C ratio aur break-even lining cost (default = Example 5.1).

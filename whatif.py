@@ -24,55 +24,59 @@ BASIS = {
           "failed drainage, weeds, algae and moss, seepage and evaporation.",
 }
 
-# (scenario, lined) -> what happens, reasons. A reason without a clause is general irrigation practice.
+# (scenario, lined) -> what happens, reasons. Every reason names its source, read on the printed page.
 ABOUT = {
     (SILT, False): (
         "The canal is designed so that its water carries the silt along. If silt still settles, it takes up part of the section. "
         "The canal then carries less, and the same discharge stands higher.",
-        ["Run-of-river canals are likely to drop silt in their distributaries and minors (IS 4839 Part 1, cl 2.3)",
+        ["The discharge falls below the design, so the water slows and drops its silt (Garg p. 167)",
+         "Rivers carry a tremendous amount of silt in floods, and some of it always enters the canal (Garg p. 496 and 167)",
+         "Run-of-river canals are likely to drop silt in their distributaries and minors (IS 4839 Part 1, cl 2.3)",
          "The section is too large or the slope too flat for the discharge (IS 7112, A-1.1)",
-         "Weeds cause silt to deposit (IS 4839 Part 1, cl 2.2.3)",
-         "The river brings more or coarser silt in the monsoon"]),
+         "Weeds cause silt to deposit (IS 4839 Part 1, cl 2.2.3)"]),
     (SILT, True): (
         "Normally no silt should settle in a lined canal. If it does, it takes up part of the section. The canal then carries less, "
         "and the same discharge stands higher.",
         ["The canal runs below its design discharge, so the water is slow (IS 4839 Part 2, cl 3.1.1)",
-         "The river brings more or coarser silt in the monsoon",
-         "Water is held up behind a regulator"]),
+         "Regulator gates are kept lowered and pond the water, which the code allows only in two cases (IS 4839 Part 2, cl 3.1.1)",
+         "Rivers carry a tremendous amount of silt in floods, and some of it always enters the canal (Garg p. 496 and 167)"]),
     (WEEDS, False): (
         "Weeds make the canal rougher, so n goes up. The water slows down, the canal carries less and the same discharge stands higher.",
         ["Silt-free water from a reservoir generally leads to weed growth (IS 4839 Part 1, cl 2.2.3.3)",
-         "Slow or shallow water lets sunlight reach the bed",
-         "Weeds are not cleared in time"]),
+         "A silted bed gives weeds a base, and sunlight helps them grow (Garg p. 168)",
+         "The water is slow. Higher velocities keep weeds down (Garg p. 168)",
+         "Weeds are not removed early, so they spread (IS 4839 Part 1, cl 2.2.3.3)"]),
     (EXCESS, False): (
         "More water than the design discharge enters the canal. The level rises into the freeboard, and at some discharge it goes over "
-        "the banks.",
+        "the banks and damages them (Garg p. 169).",
         ["Rain water flows in, or a regulator changes the level. The freeboard is there for this (IS 7112, cl 4.3)",
-         "Flood in the river, or a gate opened too far",
-         "Channels further down are closed suddenly"]),
+         "Mistake or difficulty in regulation at the head, or heavy rain in the upper reaches (Garg p. 697)",
+         "Cultivators close their outlets suddenly when they need no more water (Garg p. 697)"]),
     (EXCESS, True): (
         "More water than the design discharge enters the canal. The level rises into the freeboard, and at some discharge it goes over "
         "the top of the lining.",
-        ["Flood in the river, or a gate opened too far",
-         "Heavy rain drains into the canal",
-         "Channels further down are closed suddenly"]),
+        ["Mistake or difficulty in regulation at the head (Garg p. 697)",
+         "Heavy rain in the upper reaches (Garg p. 697)",
+         "Cultivators close their outlets suddenly when they need no more water (Garg p. 697)"]),
     (LOW, False): (
         "The canal gets less water than it was designed for. The level falls and the water slows down. If it is too slow for its silt, "
-        "silt starts to settle.",
+        "silt starts to settle (Garg p. 167).",
         ["Discharge varies in practice (IS 7112, A-1.1)",
-         "The river is low in the dry season",
-         "Crops need less water in some months"]),
+         "Crops need less water in some seasons: 1.11 cumecs in the hot season and 3.5 in Rabi in Garg's Example 3.6 (p. 81)",
+         "Rivers of Central and South India get most of their water only in the rainy season (Garg p. 495)"]),
     (LOW, True): (
         "The canal gets less water than it was designed for. The level falls and the water slows down. The code warns that silt settles "
         "on the bed at such low discharges.",
         ["Crop demand changes from month to month (IS 4839 Part 2, cl 3.1.1)",
-         "The river is low in the dry season"]),
+         "Rivers of Central and South India get most of their water only in the rainy season (Garg p. 495)"]),
     (OLD, True): (
         "As a lining deteriorates it gets rougher, so n goes up and the canal carries less (IS 10430, cl 4.1.2).",
         ["Sediment wears the surface (IS 10430, cl 4.1.3)",
          "Joints lose their filler and weeds grow in them (IS 4839 Part 2, cl 3.3)",
          "Algae and moss grow on the lining (IS 4839 Part 2, cl 3.1)"]),
 }
+
+GARG = "Garg: S.K. Garg, Irrigation Engineering and Hydraulic Structures, printed page numbers."
 
 RECTANGULAR = "IS 10430 does not cover a rectangular section. The clauses for lined canals are used here as a guide."
 
@@ -124,7 +128,8 @@ def low_verdict(des: h.Design, r: h.SiltResult, lined: bool) -> tuple[str, str]:
     source = "IS 10430, cl 8.8.4" if lined else "this app's own limit"
     if ratio < need:
         return WARN, f"{slower} V/V0 is {ratio:.2f}, below {need:g} ({source}), so silt is likely to settle."
-    warns = "IS 4839 (Part 2), cl 3.1.1 warns of silt at low discharge" if lined else "slow water can still drop silt"
+    warns = "IS 4839 (Part 2), cl 3.1.1 warns of silt at low discharge" if lined else \
+        "Garg (p. 167) says silting may take place when the discharge is below the design"
     return INFO, (f"{slower} V/V0 is {ratio:.2f}, not below {need:g} ({source}). This does not prove the canal stays clean: "
                   f"Kennedy's V0 falls with the depth too, so the ratio changes little, and {warns}. Inspect the bed.")
 
