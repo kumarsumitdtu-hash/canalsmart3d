@@ -45,6 +45,8 @@ EXAMPLES = {
 # ---------------------------------------------------------------------------
 state = st.session_state
 designed = "inputs" in state
+picked = state.get("in_surface", dz.UNLINED)      # kind of canal now chosen in the form
+picked_method = state.get("in_method", dz.BY_SOIL)
 inputs = state.get("inputs", dz.SAMPLE)
 case = dz.solve(inputs)
 des, lined, freeboard, d_mm, Q = case.des, case.lined, case.freeboard, case.d_mm, case.des.Q
@@ -62,7 +64,7 @@ def load_example(name):
     state["in_" + slope_key(ex["surface"], ex["bank_soil"], ex["position"])] = ex["z"]
     if "n" in ex:
         state["in_" + n_key(ex["surface"], None, ex["Q"])] = ex["n"]
-    state["inputs"] = dict(ex, d_mm=0.32, freeboard=None)
+    state["inputs"] = dict(ex, freeboard=None)
 
 
 # The code gives other values when these change, so each combination has a field of its own.
@@ -104,17 +106,26 @@ def choose(label, options, key, **kw):
     return st.selectbox(label, options, index=None, placeholder="Choose", key=f"in_{key}", **kw)
 
 
+AN = {dz.UNLINED: "an unlined", dz.LINED: "a lined", dz.RCC: "a rectangular RCC"}
+
+
 @st.fragment
 def input_form():
     """Asks only for what this kind of canal needs. The page is redesigned when the button is pressed."""
+    for key in [k for k in state if k.startswith("in_")]:
+        state[key] = state[key]         # Streamlit forgets fields that are not on show; keep them for when the user comes back
     v = {}
     with st.container(border=True):
         st.subheader("1. What kind of canal?")
         state.setdefault("in_surface", dz.UNLINED)
         v["surface"] = surface = st.segmented_control("Canal surface", dz.SURFACES, key="in_surface", required=True)
+        if surface != picked:
+            st.rerun()          # the result and the IS code check beside the form belong to the kind of canal chosen
         if surface == dz.UNLINED:
             state.setdefault("in_method", dz.BY_SOIL)
             v["method"] = st.radio("What do you know about the site?", dz.METHODS, key="in_method")
+            if v["method"] != picked_method:
+                st.rerun()
         elif surface == dz.LINED:
             state.setdefault("in_shape", dz.TRAPEZOIDAL)
             v["shape"] = st.radio("Shape", dz.SHAPES, key="in_shape", horizontal=True)
@@ -126,7 +137,7 @@ def input_form():
                                                  required=True, help="Cutting: dug into the ground. Filling: carried "
                                                  "between banks above the ground.")
 
-        st.subheader("2. Your values")
+        st.subheader(f"2. Inputs for {AN[surface]} canal")
         a, b = st.columns(2)
         with a:
             v["Q"] = number("Design discharge Q (cumecs)", "Q", 0.5, 500.0, 0.5, placeholder="e.g. 50")
@@ -163,18 +174,16 @@ def input_form():
         if surface == dz.RCC:
             v["B_rect"] = number("Width B (m)", "B_rect", 0.5, 30.0, 0.5, placeholder="e.g. 6")
 
-        with st.expander("Usual values, already filled in. Change them if yours differ."):
+        with st.expander("Usual values, already filled in. Change them if yours differ.", expanded=True):
             a, b = st.columns(2)
             if v.get("method") != dz.BY_SOIL:
-                with b:
+                with a:
                     v["n"] = number("Kutter's n" if surface == dz.UNLINED else "Manning's n",
                                     n_key(surface, v.get("lining"), v["Q"]), 0.010, 0.035, 0.0005,
                                     dz.usual_n(surface, v.get("lining"), v["Q"]), format="%.4f")
                     if v.get("lining"):
                         lo, hi, _ = iscodes.LININGS[v["lining"]]
                         st.caption(f"IS 10430 gives {lo:.3f} to {hi:.3f} for this lining.")
-                with a:
-                    v["d_mm"] = number("Silt size in water (mm)", "d_mm", 0.05, 2.0, 0.01, 0.32)
             if v.get("shape") == dz.TRAPEZOIDAL:
                 with b:
                     v["ratio"] = number("B/D ratio", "ratio", 0.5, 15.0, 0.5, 2.0, help="Bed width divided by water depth")
@@ -202,7 +211,7 @@ def input_form():
             st.rerun()
 
 
-STATUS_ICON = {"PASS": ":green[✓ PASS]", "FAIL": ":red[✕ FAIL]", "CHECK": ":orange[! CHECK]"}
+STATUS_ICON = {"PASS": ":green[✓ PASS]", "FAIL": ":red[✕ FAIL]", "CHECK": ":orange[! CHECK]"}
 
 
 def section_metrics(des):
@@ -218,6 +227,9 @@ def section_metrics(des):
 # Each tab body is a fragment, so moving a control reruns that tab only.
 @st.fragment
 def live_tab(des, freeboard, lined, d_mm):
+    if des.method != "Lacey":        # a Lacey design already fixes the silt by its bed soil
+        d_mm = st.number_input("Silt size in the water (mm)", 0.05, 2.0, d_mm, 0.01, width=220,
+                               help="Only for the silt in this view. It does not change the design.")
     st.iframe(viz_three.html(viz_three.scene_data(
         des, freeboard, lined, d_mm=d_mm, lining=case.lining, position=inputs.get("position") if surface_has_position else None)), height="content",
               alt="Live 3D canal with silt, flow and roughness controls")
@@ -269,20 +281,29 @@ with tabs[1]:
 # ---------------------------------------------------------------------------
 # Design
 # ---------------------------------------------------------------------------
+def code_check():
+    """The IS code check of this kind of canal, beside its inputs."""
+    st.subheader(f"IS code check for {AN[inputs['surface']]} canal")
+    n_status = {k: sum(c.status == k for c in checks) for k in STATUS_ICON}
+    st.write(f"Codes used: {dz.codes_used(c.clause for c in checks)}. "
+             f"{n_status['PASS']} pass, {n_status['FAIL']} fail, {n_status['CHECK']} need your judgement.")
+    st.table(pd.DataFrame([(c.item, c.value, c.limit, c.clause, STATUS_ICON[c.status]) for c in checks],
+                          columns=["Check", "This design", "Code", "Clause", "Status"]).set_index("Check"))
+    for c in checks:
+        if c.status != "PASS" and c.note:
+            st.markdown(f"{STATUS_ICON[c.status]} **{c.item}**: {c.note}")
+    with st.expander("Notes on these checks"):
+        st.write("PASS meets the clause. FAIL is outside the value the clause gives. CHECK means the clause only "
+                 "recommends, or leaves the decision to the engineer.")
+        st.markdown("\n".join(f"- {c.item}: {c.note}" for c in checks if c.status == "PASS" and c.note))
+
+
 def report():
-    """Everything below the drawing: working, code checks, downloads."""
+    """Everything below the form and the result: working, other checks, downloads."""
     A, P, R, T = des.section.props(des.D)
-    example_check(des)
     st.subheader("Step-by-step solution")
     for i, s in enumerate(des.steps, 1):
         st.markdown(f"{i}. {s}")
-    st.subheader("IS code check")
-    n_status = {k: sum(c.status == k for c in checks) for k in STATUS_ICON}
-    st.write(f"{n_status['PASS']} pass, {n_status['FAIL']} fail, {n_status['CHECK']} need your judgement.")
-    st.table(pd.DataFrame([(c.item, c.value, c.limit, c.clause, STATUS_ICON[c.status], c.note) for c in checks],
-                          columns=["Check", "This design", "Code", "Clause", "Status", "Note"]).set_index("Check"))
-    st.caption("PASS meets the clause. FAIL is outside the value the clause gives. CHECK means the clause only recommends, "
-               "or leaves the decision to the engineer.")
     if not lined:
         st.subheader("Same discharge by the regime equations of IS 7112")
         side = des.section.params["z"]
@@ -296,6 +317,7 @@ def report():
         st.caption("Annex B, Table 2. Clause 4.8 note 3 expects these to be more accurate than Lacey's equations, within "
                    "the range of data they were fitted to. Use the row for your region as a second opinion on the design. "
                    f"D and B are worked out from P and R at a side slope of {side:g}:1.")
+    example_check(des)
     a, b = st.columns(2)
     with a:
         st.subheader("Also provide, as the code asks")
@@ -323,20 +345,23 @@ with tabs[0]:
     with form:
         input_form()
     with result:
-        if designed:
+        if designed and inputs["surface"] == picked:
             st.subheader(f"Your canal: {KIND}, {Q:g} cumecs")
             section_metrics(des)
             st.iframe(viz_three.section_html(des, freeboard), height="content",
                       alt="Cross-section with a water level that can be moved")
             st.caption("Heights are drawn twice as large as widths. "
                        "Discharge at each depth is from Manning's formula with this design's n.")
+            code_check()
         else:
             st.subheader("What you will get")
             st.html(anim.symbols())
             st.write("Fill in your values and press **Design this canal**. The app works out the water depth D, "
-                     "bed width B, bed slope S and velocity V, draws the section to size, shows every step and "
-                     "checks it against the IS code.")
-    if designed:
+                     "bed width B, bed slope S and velocity V, draws the section to size and shows every step.")
+            rows = dz.checks_for(picked, picked_method, state.get("in_shape", ""))
+            st.subheader(f"IS code checks for {AN[picked]} canal")
+            st.table(pd.DataFrame(rows, columns=["What is checked", "Clause"]).set_index("What is checked"))
+    if designed and inputs["surface"] == picked:
         report()
 
 

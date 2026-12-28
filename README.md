@@ -12,8 +12,10 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Cutting ya filling (unlined aur lined me).
    - **Side slope**: mitti aur cutting/filling ke hisab se code wale options. Unlined: IS 7112 cl 4.2.1 aur IS 4701 cl 5.1.3.1. Lined: IS 10430 Table 2.
    - **Lining thickness**: Q ke hisab se code wale options. Concrete IS 3873 Table 1, tile IS 3872 cl 7.1, stone IS 4515 Table 1.
-   - n, silt size aur freeboard me aam values pehle se bhari hain, badal sakte ho.
+   - n, B/D ratio aur freeboard me aam values pehle se bhari hain, badal sakte ho.
+   - IS code check chuni hui canal ka hi dikhta hai, inputs ke saamne. Unlined: IS 7112, IS 4701. Lined: IS 10430 aur lining ka code.
    - Koi value khaali ho to app uska naam batata hai, khud se nahi maanta.
+   - Silt size design me nahi poochte, kyunki usse section nahi badalta. Woh Live canal me hai (Lacey me bed soil se aata hai).
    Result: dimension wala section jisme paani ko kheench ke kisi bhi depth pe discharge dekh sakte ho, step-by-step solution, IS code check (PASS / FAIL / CHECK), CSV download.
    **Ex 4.6 / 4.7 / 4.9** button se Garg ka example load hota hai aur book ka answer saath me dikhta hai.
    Input se design ka code: `designer.py`.

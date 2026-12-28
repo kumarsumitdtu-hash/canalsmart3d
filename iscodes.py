@@ -154,7 +154,7 @@ def check_thickness(lining: str, Q: float, D: float, label: str) -> Check:
     status, note, limit = PASS, "", " or ".join(options)
     if clause.startswith("IS 3873"):
         *_, lo, hi = _concrete_row(Q, 1)
-        limit = f"{lo} to {hi} mm for {Q:g} cumecs"
+        limit = f"{lo} to {hi} mm"
         if "precast" in lining:
             note = "The table is for concrete cast in place. For precast tiles, use the thickness of the tile."
         deep = _concrete_row(D, 2)

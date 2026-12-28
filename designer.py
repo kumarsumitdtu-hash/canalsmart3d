@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 import hydraulics as h
@@ -25,7 +26,7 @@ CVR_LABEL = {m: label for label, m in CVR.items()}
 # What the user has to give, by kind of canal: key -> name shown on the page.
 NAMES = {"Q": "Design discharge Q", "soil": "Bed soil", "f_own": "Silt factor f", "cvr": "Silt type", "inv": "Bed slope",
          "ratio": "B/D ratio", "lining": "Lining material", "bank_soil": "Soil behind the lining", "B_rect": "Width B",
-         "z": "Side slope", "n": "Roughness n", "d_mm": "Silt size", "freeboard": "Freeboard",
+         "z": "Side slope", "n": "Roughness n", "freeboard": "Freeboard",
          "thickness": "Lining thickness"}
 
 
@@ -40,20 +41,45 @@ def usual_n(surface: str, lining: str | None = None, Q: float | None = None) -> 
     return {LINED: 0.0165, RCC: 0.015}[surface]
 
 
+# Silt carried by the water, when the design does not fix it. It only matters after the design, in the Live canal.
+STANDARD_SILT = SOILS["Standard silt"]
+
 SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, soil="Standard silt", z=0.5, freeboard=None,
               position=iscodes.CUTTING, bank_soil=iscodes.ALLUVIAL)
+
+
+# A canal of each kind, only to list which checks that kind gets before the user has designed one.
+_EXAMPLE = {
+    UNLINED: dict(surface=UNLINED, Q=20.0, soil="Standard silt", inv=4000, ratio=6.0, cvr=CVR_LABEL[1.0], n=0.020,
+                  z=1.5, bank_soil="Sandy loam"),
+    LINED: dict(surface=LINED, Q=20.0, inv=5000, ratio=2.0, lining=next(iter(iscodes.LININGS)), thickness="60 mm", n=0.0165,
+                z=1.5, bank_soil="Sandy loam"),
+    RCC: dict(surface=RCC, Q=20.0, inv=5000, B_rect=6.0, n=0.015),
+}
+
+
+def checks_for(surface: str, method: str = "", shape: str = "") -> list[tuple[str, str]]:
+    """(what is checked, clause) for this kind of canal."""
+    case = solve(dict(_EXAMPLE[surface], method=method or BY_SOIL, shape=shape or TRAPEZOIDAL))
+    return [(c.item, "IS 3873, IS 3872 or IS 4515, by lining" if c.item == "Lining thickness" else c.clause)
+            for c in case.checks()]
+
+
+def codes_used(clauses) -> str:
+    """The IS codes named in these clauses, in the order they appear."""
+    return ", ".join(dict.fromkeys(code for c in clauses for code in re.findall(r"IS \d+", c)))
 
 
 def needed(i: dict) -> list[str]:
     surface = i["surface"]
     if surface == UNLINED:
         by = {BY_SOIL: ["soil"] + (["f_own"] if i.get("soil") == OWN_F else []),
-              BY_SLOPE: ["inv", "cvr", "n", "d_mm"], BY_RATIO: ["ratio", "cvr", "n", "d_mm"]}
+              BY_SLOPE: ["inv", "cvr", "n"], BY_RATIO: ["ratio", "cvr", "n"]}
         return ["Q", *by[i["method"]], "z"]
     if surface == LINED:
         return ["Q", "inv", "lining", "bank_soil", *(["thickness"] if i.get("Q") and i.get("lining") else []),
-                *(["ratio"] if i["shape"] == TRAPEZOIDAL else []), "z", "n", "d_mm"]
-    return ["Q", "inv", "B_rect", "n", "d_mm"]
+                *(["ratio"] if i["shape"] == TRAPEZOIDAL else []), "z", "n"]
+    return ["Q", "inv", "B_rect", "n"]
 
 
 def missing(i: dict) -> list[str]:
@@ -89,7 +115,7 @@ def solve(i: dict) -> Case:
         raise ValueError("Please fill in: " + ", ".join(empty))
     Q, surface = i["Q"], i["surface"]
     lined = surface != UNLINED
-    d_mm, n_k = i.get("d_mm"), None
+    d_mm, n_k = STANDARD_SILT, None
     if surface == UNLINED:
         z = i["z"]
         if i["method"] == BY_SOIL:
