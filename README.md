@@ -34,7 +34,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
-4. **What if**: canal banne ke baad halat badle to kya hoga? Scenario canal ke type se aate hain:
+4. **What if scenario**: canal banne ke baad halat badle to kya hoga? Scenario canal ke type se aate hain:
    - Unlined: silt jamna, weeds, zyada paani, kam discharge.
    - Lined aur RCC: silt jamna, zyada paani, kam discharge, purani lining. (Lined me weeds nahi, kyunki IS 10430 uska n nahi deta.)
    - Har scenario me: description, kyun hota hai (har reason ke saath IS clause ya Garg ka page), user ki values, result, pehle aur baad ka section, graph, step-by-step solution.
@@ -111,7 +111,7 @@ Limits: gate wave 1D hai, daane asli size se bade dikhaye hain, aur silt ke daan
 | Lining thickness | - | IS 3873 Table 1, IS 3872 cl 7.1, IS 4515 Table 1 |
 | Drawing me dikhana hai | cl 4.4, 4.6, 4.7, 4.10.1: bank width, berm, dowel, cover | cl 8.3, 8.4, 8.5: berm, bank width, coping |
 
-IS 4839:1992 (desilting kab) ka note What if tab me hai.
+IS 4839:1992 (desilting kab) ka note What if scenario tab me hai.
 Lining economics (B/C ratio, Garg art 5.3) future scope me hai: app me tab nahi hai, formula `hydraulics.py` me aur uska test rakha hua hai.
 Garg ke examples side slope 0.5:1 lete hain, jo CHECK aata hai: IS 7112 A-1.3 ke hisaab se 0.5:1 regime me aane ke baad ki slope hai, khudai cl 4.2.1 ke hisaab se 1:1 ya usse flat karni hai.
 

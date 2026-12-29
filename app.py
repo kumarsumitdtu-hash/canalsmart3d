@@ -263,7 +263,7 @@ def example_check(des):
             return
 
 
-tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if", "About"])
+tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if scenario", "About"])
 
 def which_canal():
     """On the tabs that use the design: say which canal this is."""
@@ -664,7 +664,7 @@ with tabs[4]:
 - Lined sections with rounded corners (Garg art 5.5, IS 10430), Manning's formula
 - Silting: flat deposit of thickness s inside the designed section; capacity by Manning with the
   design-calibrated n
-- What if: Manning with one thing changed, the silt, n or discharge. The user gives the change, the app does not
+- What if scenario: Manning with one thing changed, the silt, n or discharge. The user gives the change, the app does not
   predict it. Silting at low discharge is judged by Kennedy's V/V0
 - Sediment transport mode: Rouse number w / (0.4 u*), fall velocity by Ferguson and Church (2004)
 - 3D design: the same Manning model runs in the browser and is tested against the Python one
