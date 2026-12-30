@@ -672,7 +672,8 @@ with tabs[3]:
 # ---------------------------------------------------------------------------
 # Cost of building the canal
 # ---------------------------------------------------------------------------
-NEEDS = {cost.CUT: "excavation", cost.FILL: "filling", cost.LINING: "lining", cost.CONCRETE: "reinforced concrete"}
+NEEDS = {cost.CUT: "excavation", cost.FILL: "filling", cost.LINING: "lining", cost.CONCRETE: "reinforced concrete",
+         cost.LAYER: "the layers under the lining", cost.OTHER: "other lining items"}
 
 
 @st.fragment
@@ -701,27 +702,37 @@ def cost_tab(case, surface):
                 cm = st.number_input("Thickness of the walls and bed (cm)", 5.0, 200.0, None, 5.0, key="ce_wall", format="%g",
                                      placeholder="From the structural design, e.g. 30")
                 shell = None if cm is None else cm / 100
+        cases = {"Your canal" if designed and inputs["surface"] == surface else "Sample canal": case, **cost.alternatives(case)}
+        any_lined = any(c.thickness for c in cases.values())
+        layer = 0.0
+        if any_lined:
+            with a:
+                layer = (st.number_input("Layers under the lining (cm)", 0.0, 200.0, None, 5.0, key="ce_layer", format="%g",
+                                         placeholder="Optional, e.g. 75", help="Sand, gravel or non-swelling soil between the ground "
+                                         "and the lining. It adds to the excavation too.") or 0.0) / 100
         if case.position == iscodes.FILLING and ground is None:
             st.caption("This canal is designed in filling. Enter the ground level to get the filling too.")
         if rcc and shell is None:
             return st.info("Fill in the thickness of the walls and bed. This app does not design the RCC structure.")
 
-        cases = {"Your canal" if designed and inputs["surface"] == surface else "Sample canal": case, **cost.alternatives(case)}
         # The other kinds carry the water at the same level, so the ground is as far below or above it as here
         found = {name: cost.quantities(c, None if ground is None else c.des.D - des.D + ground, slope,
-                                       shell if c is case else (c.thickness or 0.0) / 1000 if c.lined else 0.0)
+                                       shell if c is case else (c.thickness or 0.0) / 1000 if c.lined else 0.0,
+                                       layer if c.thickness else 0.0)
                  for name, c in cases.items()}
         names = [n for n in NEEDS if any(n in q.items for q in found.values())]
         st.markdown("**Your rates (Rs per m³)**")
-        rates, cols = {}, st.columns(len(names) + 1)
+        if any_lined:
+            names.append(cost.OTHER)
+        rates, cols = {}, [col for _ in range(0, len(names) + 1, 3) for col in st.columns(3)]
         for col, name in zip(cols, names):
-            rates[name] = col.number_input(name + (" (with steel)" if name == cost.CONCRETE else ""), 0.0, 1e6, None, 10.0,
-                                           key=f"ce_rate_{name}", format="%g", placeholder="Enter rate")
-        extra = cols[-1].number_input("Add for contingency, GST (%)", 0.0, 100.0, None, 1.0, key="ce_extra", format="%g",
+            rates[name] = col.number_input({cost.CONCRETE: f"{name} (with steel)", cost.OTHER: f"{name} (Rs per m² of lining)"}.get(name, name), 0.0, 1e6, None, 10.0,
+                                           key=f"ce_rate_{name}", format="%g", placeholder="Optional" if name == cost.OTHER else "Enter rate")
+        extra = cols[len(names)].number_input("Add for contingency, GST (%)", 0.0, 100.0, None, 1.0, key="ce_extra", format="%g",
                                       placeholder="Optional") or 0.0
         st.caption("Take the rates from the Schedule of Rates of your state's water resources department. The app does not give any."
-                   + (" For the lining, add the film, joints, drains and any layer under it to the rate of the concrete. In real tenders they can "
-                      "cost more than the concrete itself." if cost.LINING in names else ""))
+                   + (" Other lining items are the film, joints, drains, coping and carriage of materials. With the layers under the lining they "
+                      "can cost more than the concrete itself." if any_lined else ""))
 
     mine, *others = found
     q = found[mine]
@@ -731,7 +742,7 @@ def cost_tab(case, surface):
         st.success(f"{mine}: {cost.rupees(e.total)} for {km:g} km, {cost.rupees(e.total / km)} per km.")
     else:
         st.info(f"The quantities are ready. Enter the rate of {' and '.join(NEEDS[n] for n in e.missing)} to get the cost.")
-    show_metrics([(name, f"{v:,.0f} m³") for name, v in e.volumes.items()])
+    show_metrics([(name, f"{v:,.0f} {cost.UNITS.get(name, 'm³')}") for name, v in e.volumes.items()])
     st.plotly_chart(viz.earthwork(des, q), width="stretch", key="ce_section")
     if cost.FILL in q.items:
         spare = q.spare_earth * km * 1000
@@ -744,7 +755,8 @@ def cost_tab(case, surface):
     line = lambda c: f"D = {c.des.D:.2f} m, " + (f"B = {c.des.B:.2f} m" if c.des.B else "triangular")
     amount = lambda est, name: "none" if name not in est.volumes else cost.rupees(est.costs[name]) if name in est.costs else "rate missing" if est.volumes[name] else cost.rupees(0)
     rows = [("Section", *(line(c) for c in cases.values()))]
-    rows += [(f"{n}, m³", *(f"{x.volumes[n]:,.0f}" if n in x.volumes else "none" for x in done.values())) for n in names]
+    names = [n for n in names if any(n in x.volumes for x in done.values())]
+    rows += [(f"{n}, {cost.UNITS.get(n, 'm³')}", *(f"{x.volumes[n]:,.0f}" if n in x.volumes else "none" for x in done.values())) for n in names]
     rows += [(f"{n}, cost", *(amount(x, n) for x in done.values())) for n in names]
     total = lambda x, per: "rate missing" if x.total is None else cost.rupees(x.total / per)
     rows += [("Total" + (f" with {extra:g}% added" if extra else ""), *(total(x, 1) for x in done.values())),
@@ -754,7 +766,7 @@ def cost_tab(case, surface):
     if len(priced) > 1:
         fig = go.Figure([go.Bar(name=n, y=list(priced), x=[x.costs.get(n, 0) / 1e5 for x in priced.values()], orientation="h",
                                 marker_color=color, hovertemplate="%{x:,.1f} lakh")
-                         for n, color in zip(NEEDS, (palette.BANK, palette.SILT, palette.WATER, palette.WATER)) if n in names])
+                         for n, color in zip(NEEDS, (palette.BANK, palette.SILT, palette.WATER, palette.WATER, palette.FIELD, palette.WATER_LIGHT)) if n in names])
         fig.update_layout(barmode="stack", height=130 + 60 * len(priced), xaxis_title="Cost of the works (Rs lakh)" + (
             f", before the {extra:g}%" if extra else ""), yaxis=dict(autorange="reversed"),
             legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, traceorder="normal"), margin=dict(t=30))
@@ -773,7 +785,7 @@ def cost_tab(case, surface):
     st.caption(f"Assumed: level ground and the same section over the whole length. Bank top widths: "
                f"{'IS 10430, cl 8.4' if case.lined else 'IS 7112, cl 4.4, Table 1'}, at least."
                + (" The lining goes up to the top of the bank." if case.lined and not rcc else "")
-               + " Not included: land, berms, dowels, coping, lead and lift (IS 1200 Part 1, cl 5), falls, bridges, regulators and drainage "
+               + f" Not included: land, berms, dowels{'' if cost.OTHER in e.volumes else ', coping'}, lead and lift (IS 1200 Part 1, cl 5), falls, bridges, regulators and drainage "
                  "works. So this is an estimate for the canal section, not for the whole project.")
 
 

@@ -14,6 +14,8 @@ import hydraulics as h
 import iscodes
 
 CUT, FILL, LINING, CONCRETE = "Excavation", "Filling for the banks", "Lining", "Reinforced concrete"
+LAYER, OTHER = "Layers under the lining", "Other lining items"
+UNITS = {OTHER: "m²"}          # everything else is in m³
 
 
 def rupees(x: float) -> str:
@@ -34,6 +36,7 @@ class Quantities:
     shell: float                    # thickness of lining, or of RCC walls and bed. 0 for an unlined canal
     items: dict[str, float]
     steps: list[str]
+    lined_area: float = 0.0         # m² of lining per metre of canal
 
     @property
     def spare_earth(self):
@@ -41,8 +44,10 @@ class Quantities:
         return self.items[CUT] - self.items.get(FILL, 0.0)
 
 
-def quantities(case: dz.Case, ground: float | None, outside: float, shell: float) -> Quantities:
-    """`ground` None, or above the banks: the whole canal is cut, with the banks level with the ground."""
+def quantities(case: dz.Case, ground: float | None, outside: float, shell: float,
+               layer: float = 0.0) -> Quantities:
+    """`layer` is the thickness of sand, soil or gravel put under the lining.
+    `ground` None, or above the banks: the whole canal is cut, with the banks level with the ground."""
     des, sec = case.des, case.des.section
     top = des.D + case.freeboard
     rows = iscodes.LINED_BANK_WIDTH if case.lined else iscodes.UNLINED_BANK_WIDTH
@@ -66,13 +71,17 @@ def quantities(case: dz.Case, ground: float | None, outside: float, shell: float
         displaced = 0.0
     else:
         body = around(top) * shell
-        dug = water_way + around(at) * shell
-        displaced = body - around(at) * shell
+        under = shell + layer
+        dug = water_way + around(at) * under
+        displaced = (around(top) - around(at)) * under
         steps.append(f"Excavation = area of the section below the ground = {water_way:.2f} m²" if not shell else
-                     f"Excavation = area below the ground + room for the lining = {water_way:.2f} + {around(at):.2f} x {shell:.3f} "
+                     f"Excavation = area below the ground + room for the lining{' and its layers' if layer else ''} = {water_way:.2f} + "
+                     f"{around(at):.2f} x {under:.3f} "
                      f"= {dug:.2f} m²")
         if shell:
             steps.append(f"Lining = perimeter up to the top of bank x thickness = {around(top):.2f} x {shell:.3f} = {body:.3f} m²")
+            if layer:
+                steps.append(f"Layers under the lining = {around(top):.2f} x {layer:.3f} = {around(top) * layer:.3f} m²")
     items[CUT] = dug
     height = top - g
     if height > 1e-6:
@@ -91,13 +100,15 @@ def quantities(case: dz.Case, ground: float | None, outside: float, shell: float
                      f"{outside:g}:1 = {items[FILL]:.2f} m²")
     if shell:
         items[CONCRETE if rcc else LINING] = body
-    return Quantities(top, g, tuple(banks), outside, shell, items, steps)
+    if layer and shell and not rcc:
+        items[LAYER] = around(top) * layer
+    return Quantities(top, g, tuple(banks), outside, shell, items, steps, around(top) if shell and not rcc else 0.0)
 
 
 @dataclass
 class Estimate:
     km: float
-    volumes: dict[str, float]       # m³ over the whole length
+    volumes: dict[str, float]       # over the whole length, m³ (UNITS names the others)
     costs: dict[str, float]         # Rs, only the items with a rate
     extra: float                    # %
 
@@ -117,11 +128,13 @@ class Estimate:
 
 def estimate(q: Quantities, km: float, rates: dict[str, float | None], extra: float = 0.0) -> Estimate:
     volumes = {name: area * km * 1000 for name, area in q.items.items()}
+    if q.lined_area and rates.get(OTHER):       # joints, film, drains: at a rate per m² of lining, when the user has one
+        volumes[OTHER] = q.lined_area * km * 1000
     return Estimate(km, volumes, {name: v * rates[name] for name, v in volumes.items() if rates.get(name)}, extra)
 
 
 def estimate_steps(e: Estimate, rates: dict) -> list[str]:
-    out = [f"{name} = {v / e.km / 1000:.3f} m² x {e.km * 1000:,.0f} m = {v:,.0f} m³"
+    out = [f"{name} = {v / e.km / 1000:.3f} {'m' if name in UNITS else 'm²'} x {e.km * 1000:,.0f} m = {v:,.0f} {UNITS.get(name, 'm³')}"
            + (f", x Rs {rates[name]:,g} = {rupees(e.costs[name])}" if name in e.costs else "") for name, v in e.volumes.items()]
     if e.total is not None:
         out.append(f"Total = {rupees(e.works)}" + (f" + {e.extra:g}% = {rupees(e.total)}" if e.extra else ""))

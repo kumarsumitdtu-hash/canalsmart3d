@@ -100,3 +100,28 @@ def test_solved_example_of_a_distributary_in_banking(monkeypatch):
     areas = [cost.quantities(case, -y, 1.5, 0.0).items[cost.FILL] for y in bed_above_ground]
     assert areas == pytest.approx([49.686, 41.241, 56.524, 52.588, 46.356, 44.946, 50.649], rel=1e-4)
     assert sum((a + b) / 2 * 300 for a, b in zip(areas, areas[1:])) == pytest.approx(57321 + 28041 + 2187, rel=1e-4)
+
+
+def test_left_main_canal_of_the_north_koel_project():
+    # WAPCOS tender WAP/NK/JHK/BALANCE/LMC/2026: 11.89 km, 1.64 cumecs, n = 0.018, 1.5:1, 60 mm of M15 over 75 cm of layers.
+    # Freeboard 0.50 m to km 9.64, then 0.30 m. Bed slope 1 in 5000 and the shape are read as near its water levels.
+    # Quantities of the whole work: lining 4,648 m3, layers 50,521 + 11,850 m3.
+    lining = layers = 0.0
+    for freeboard, km in ((0.5, 9.64), (0.3, 2.25)):
+        case = dz.solve(dict(dz.sample(dz.LINED), Q=1.64, inv=5000, n=0.018, ratio=1.0, freeboard=freeboard, thickness=60.0))
+        q = cost.quantities(case, None, 1.5, 0.06, 0.75)
+        lining, layers = lining + q.items[cost.LINING] * km * 1000, layers + q.items[cost.LAYER] * km * 1000
+    assert lining == pytest.approx(4648, rel=0.05)
+    assert layers == pytest.approx(62371, rel=0.05)
+
+
+def test_layers_and_other_items():
+    plain, q = (cost.quantities(LI, None, 2.0, 0.08, layer) for layer in (0.0, 0.5))
+    assert q.items[cost.CUT] - plain.items[cost.CUT] == pytest.approx(q.items[cost.LAYER]) == pytest.approx(0.5 * q.lined_area)
+    rates = {cost.CUT: 100.0, cost.LINING: 6000.0, cost.LAYER: 500.0, cost.OTHER: 700.0}
+    e = cost.estimate(q, 1.0, rates)
+    assert e.total == pytest.approx(1000 * (sum(q.items[n] * rates[n] for n in q.items) + 700 * q.lined_area))
+    # Above the ground the layers take the place of filling
+    plain, q = (cost.quantities(LI, 1.0, 2.0, 0.08, layer) for layer in (0.0, 0.5))
+    dug, filled = (abs(q.items[n] - plain.items[n]) for n in (cost.CUT, cost.FILL))
+    assert dug + filled == pytest.approx(q.items[cost.LAYER])
