@@ -667,8 +667,13 @@ function updateField(st) {
   if ((!fieldFor || st !== fieldFor.of) && Number.isFinite(st.wl)) {
     // Over a scoured bed: the same discharge in deeper water at the head, by continuity and Manning.
     const e = dug ? along(dug.run, dug.shot, 0) : 0, wl = st.wl - (dug ? e - along(dug.run, dug.shot, 0, 'depth') + dug.h : 0), deeper = dug ? along(dug.run, dug.shot, 0, 'depth') / dug.h : 1;
-    fieldFor = { ...st, wl, silt: st.silt - e, V: st.V / deeper, deeper, of: st };
-    field = P.velocityField(model, { wl, silt: fieldFor.silt, V: fieldFor.V, R: st.R * deeper, S: C.S * Math.pow(deeper, -10 / 3) });
+    const d = dug ? dug.across.at(e) : null, dugModel = !d || d[0] < 5e-4 ? model : { half: (y) => {      // the section with its scoured bed
+      if (y >= 0) return model.half(y);
+      let j = 0; while (j < NODES && d[j + 1] > -y) j++;
+      return j >= NODES ? TOE : FOOT[j] + (FOOT[j + 1] - FOOT[j]) * clamp01((d[j] + y) / Math.max(1e-9, d[j] - d[j + 1]));
+    } };
+    fieldFor = { ...st, wl, silt: st.silt - (d ? d[0] : 0), V: st.V / deeper, deeper, of: st };
+    field = P.velocityField(dugModel, { wl, silt: fieldFor.silt, V: fieldFor.V, R: st.R * deeper, S: C.S * Math.pow(deeper, -10 / 3) });
     if (showField) paintField(fieldFor, wl);
     document.getElementById('legend-max').textContent = `${field.max.toFixed(2)} m/s`;
   }
