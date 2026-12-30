@@ -88,3 +88,15 @@ def test_published_estimate_of_a_canal():
     case = dz.Case(des, False, 0.75, "", 0.3)
     assert cost.quantities(case, 4.1, 2.0, 0.0).items[cost.CUT] * 1000 == pytest.approx(242105, rel=1e-5)
     assert des.section.props(4.1)[1] * 1000 == pytest.approx(66160, rel=2e-4)
+
+
+def test_solved_example_of_a_distributary_in_banking(monkeypatch):
+    # IGNOU, eGyanKosh 29687, Unit 1, Example 1.4: B = 4.5 m, 1.25 m of water, 0.5 m freeboard, 1.5:1, banks 2.25 m wide
+    import hydraulics as h
+    import iscodes
+    monkeypatch.setattr(iscodes, "bank_width", lambda Q, lined: (2.25, 2.25))
+    case = dz.Case(h.Design("", h.trapezoid(4.5, 1.5), 4, 1.25, 1 / 5000, 0.0225, 0.5), False, 0.5, "", 0.3)
+    bed_above_ground = [1.50, 1.14, 1.78, 1.62, 1.36, 1.30, 1.54]
+    areas = [cost.quantities(case, -y, 1.5, 0.0).items[cost.FILL] for y in bed_above_ground]
+    assert areas == pytest.approx([49.686, 41.241, 56.524, 52.588, 46.356, 44.946, 50.649], rel=1e-4)
+    assert sum((a + b) / 2 * 300 for a, b in zip(areas, areas[1:])) == pytest.approx(57321 + 28041 + 2187, rel=1e-4)
