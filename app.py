@@ -472,7 +472,7 @@ def curve(x, y, now, title, x_title, y_title, hover, limits, x_range=None, mark=
     fig = go.Figure(go.Scatter(x=x, y=y, mode="lines", line=dict(color=palette.WATER, width=3), fill="tozeroy",
                                fillcolor="rgba(23,126,143,0.12)", hovertemplate=hover))
     fig.add_trace(go.Scatter(x=[now[0]], y=[now[1]], mode="markers+text", text=[mark], textposition="top center",
-                             marker=dict(size=13, color=palette.SILT), hovertemplate=mark + ": " + hover))
+                             cliponaxis=False, marker=dict(size=13, color=palette.SILT), hovertemplate=mark + ": " + hover))
     for at, color, text in limits:
         fig.add_hline(y=at, line_dash="dash", line_color=color, annotation_text=text, annotation_position="bottom left")
     fig.update_layout(title=title, height=360, showlegend=False, xaxis_title=x_title, yaxis_title=y_title,
