@@ -25,7 +25,7 @@ export function scourSetup({ h, V, R, n, S, dMm, bring }) {
 
 export function runScour(set, years, cells = CELLS) {
   const { h, S, q, at, inflow } = set, shots = Math.round(years * SHOTS_PER_YEAR);
-  const speed = (at(h * 0.999) - at(h * 1.001)) / (0.002 * h);                          // of a small bed change (m/s)
+  const speed = (at(h * 0.999) - at(h * 1.001)) / (0.002 * h) / Math.max(0.2, 1 - q * q / (G * h ** 3));     // of a small bed change (m/s)
   const length = Math.max(5000, 1.6 * speed * years * YEAR), dx = length / cells;
   const down = new Float64Array(cells), depth = new Float64Array(cells).fill(h), out = [];
   const keep = () => out.push({ down: Float64Array.from(down), depth: Float64Array.from(depth) });

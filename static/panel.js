@@ -137,7 +137,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   function initScour() {
     $('scour').hidden = false; bind('bring');
     $('sc-note').textContent = `Assumed: this flow all the time, loose bed grains of ${C.dmm.toFixed(2)} mm, no clay, no bank slips, a straight canal without bends or structures. `
-      + 'Bed load only, by Garg eq 4.51 (p. 134), with a sediment balance. Not checked against a measured canal.';
+      + 'Bed load only, by Garg eq 4.51 (p. 134), with a sediment balance. Tried on the Ganges Canal (report of 1864, grain size assumed), it gave about 1.5 times the scour reported there.';
     let key = '', set = null, run = null, across = null, playing = null;
     const stop = () => { playing?.stop(); playing = null; $('sc-play').textContent = 'Play 5 years'; };
     const play = () => {

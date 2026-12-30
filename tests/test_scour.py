@@ -96,3 +96,13 @@ def test_scour_across_the_bed(half, average):
     assert sum((a + b) / 2 * (q - p) for p, q, a, b in steps) / half == pytest.approx(average, rel=1e-3)    # same volume as the balance
     assert all(b <= a + 1e-9 for _, _, a, b in steps) and d[0] > average and d[-1] == pytest.approx(0, abs=1e-6)
     assert max((a - b) / (q - p) for p, q, a, b in steps) < 0.5774 * 1.06                                   # sand does not stand steeper
+
+
+def test_bed_load_against_newtons_flume():
+    # Newton (1951), 0.69 mm sand, clear water: transport before the feed stopped, 1e-5 m3/s per m (Sarda et al. 2010, Table 2)
+    for depth, V, S, measured in [(0.041, 0.45, 0.00416, 0.62), (0.040, 0.47, 0.0061, 1.283)]:
+        n = depth ** (2 / 3) * S ** 0.5 / V
+        flow = dict(h=depth, V=V, R=depth, n=n, S=S, dMm=0.69, bring=0)
+        out = subprocess.run(["node", "--input-type=module", "-e", SCRIPT], input=json.dumps(dict(flow=flow, years=0, cells=10)),
+                             cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        assert json.loads(out)["full"] / 9.81 / 2650 * 1e5 == pytest.approx(measured, rel=0.25)

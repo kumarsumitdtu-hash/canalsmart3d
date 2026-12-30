@@ -33,7 +33,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - 6 camera views: Overview, Section, On the bank, From above, Ride the flow, Underwater.
    - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
-   - Unlined canal me "Bed scour (estimate)": paani kitni silt laata hai aur canal kitna chala, usse bed kitna katega. Bed load Garg eq 4.51 (p. 134) se, baaki silt ka hisaab (aayi minus gayi). Bed bar (Garg p. 717) design bed level dikhata hai. Calculation: `static/scour.js`. Kisi naapi hui canal se check nahi hua.
+   - Unlined canal me "Bed scour (estimate)": paani kitni silt laata hai aur canal kitna chala, usse bed kitna katega. Bed load Garg eq 4.51 (p. 134) se, baaki silt ka hisaab (aayi minus gayi). Bed bar (Garg p. 717) design bed level dikhata hai. Calculation: `static/scour.js`. Ganges Canal (Crofton 1864) pe lagbhag 1.5 guna zyada scour deta hai (grain size maana hua).
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
 4. **What if scenario**: canal banne ke baad halat badle to kya hoga? Scenario Design tab me chuni hui canal ke type se aate hain (design karne se pehle us type ki sample canal dikhti hai):
    - Unlined: silt jamna, weeds, zyada paani, kam discharge.
