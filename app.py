@@ -265,13 +265,14 @@ def example_check(des):
 
 tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if scenario", "About"])
 
-def which_canal():
+def which_canal(case=case, inputs=inputs, yours=designed):
     """On the tabs that use the design: say which canal this is."""
-    st.caption(f"{'Your canal' if designed else 'Sample canal. Enter your own values in the Design tab'}: "
-               f"{KIND}, {Q:g} cumecs, depth {des.D:.2f} m, " + (f"bed width {des.B:.2f} m, " if des.B else "")
+    des, kind = case.des, case.des.section.kind
+    st.caption(f"{'Your canal' if yours else 'Sample canal. Enter your own values in the Design tab'}: "
+               f"{kind[0].lower()}{kind[1:]}, {des.Q:g} cumecs, depth {des.D:.2f} m, " + (f"bed width {des.B:.2f} m, " if des.B else "")
                + f"slope 1 in {1 / des.S:,.0f}"
                + (f", {inputs['lining'].lower()} lining, {inputs['thickness']:g} mm" if inputs.get("lining") else "")
-               + (f", {inputs['position'].lower()}" if surface_has_position else "") + ".")
+               + (f", {inputs['position'].lower()}" if yours and inputs["surface"] != dz.RCC else "") + ".")
 
 
 with tabs[1]:
@@ -423,7 +424,7 @@ with tabs[2]:
 MEASURED, BY_YEARS = "Measured bed levels", "Years and silting rate"
 
 
-def silt_inputs():
+def silt_inputs(lined):
     """Depth of silt (m) from the user's own values, and the rate (m per year) when that is how they gave it.
     The depth is None until the values are in."""
     how = st.radio("How do you know the silt?", [MEASURED, BY_YEARS], key="wi_how", horizontal=True)
@@ -486,7 +487,7 @@ def rise_metrics(r, freeboard):
 
 def silt_scenario(des, freeboard, lined):
     with st.container(border=True):
-        silt, rate = silt_inputs()
+        silt, rate = silt_inputs(lined)
         a, b = st.columns(2)
         with a:
             least = least_capacity("Clean the canal when capacity falls below (% of design)")
@@ -526,7 +527,7 @@ def silt_scenario(des, freeboard, lined):
                + iscodes.silt_rule(lined))
 
 
-def rough_scenario(des, freeboard, weeds):
+def rough_scenario(des, freeboard, weeds, lining):
     """Weeds or an old lining: the user gives the n of today."""
     with st.container(border=True):
         a, b = st.columns(2)
@@ -534,7 +535,7 @@ def rough_scenario(des, freeboard, weeds):
             n = st.number_input("Roughness n with the weeds" if weeds else "Roughness n of the old lining", 0.010, 0.150, None, 0.001,
                                 format="%.4f", key="wi_n_weeds" if weeds else "wi_n_old", placeholder="e.g. 0.035" if weeds else "Enter value")
             st.caption((iscodes.WEEDS_HINT if n is None else iscodes.weeds_for(n)) if weeds else
-                       wi.aged_n_hint(case.lining))
+                       wi.aged_n_hint(lining))
         with b:
             least = least_capacity("Clear the weeds when capacity falls below (% of design)" if weeds else
                                    "Repair the lining when capacity falls below (% of design)")
@@ -568,7 +569,7 @@ def rough_scenario(des, freeboard, weeds):
                "not a limit from the code.")
 
 
-def discharge_scenario(des, freeboard, lined, excess):
+def discharge_scenario(des, freeboard, lined, excess, lining):
     """Too much or too little water: the user gives the discharge."""
     full = wi.bank_full(des, freeboard)
     with st.container(border=True):
@@ -595,7 +596,7 @@ def discharge_scenario(des, freeboard, lined, excess):
         values.append(("Velocity", f"{r.velocity:.2f} m/s"))
     show_metrics(values)
     if excess and not r.overtopping:
-        v_max = iscodes.LININGS[case.lining][2] if case.lining else None
+        v_max = iscodes.LININGS[lining][2] if lining else None
         ratio = wi.critical_ratio(des, r)
         if v_max and r.velocity > v_max:
             st.write(f"The water is also faster than the {v_max:g} m/s that IS 10430, cl 8.8.5 allows for this lining.")
@@ -612,12 +613,13 @@ def discharge_scenario(des, freeboard, lined, excess):
 
 
 @st.fragment
-def what_if_tab(des, freeboard, lined):
+def what_if_tab(case, surface):
+    des, freeboard, lined = case.des, case.freeboard, case.lined
     for key in [k for k in state if k.startswith("wi_")]:
         state[key] = state[key]         # keep the fields that are not on show
     st.subheader("What if conditions change after the canal is built?")
     st.write("A canal is designed for one discharge, a clean bed and one roughness. In use, these change. "
-             f"Choose what changes in {AN[inputs['surface']].replace(' (earth)', '')} canal, enter your value, and see what happens to it.")
+             f"Choose what changes in {AN[surface]} canal, enter your value, and see what happens to it.")
     st.caption(wi.BASIS[lined])
     options = wi.SCENARIOS[lined]
     if state.get("wi_scenario") not in options:
@@ -629,15 +631,15 @@ def what_if_tab(des, freeboard, lined):
     st.markdown("Why it happens:\n" + "\n".join(f"- {reason}" for reason in reasons))
     if "Garg" in what + " ".join(reasons):
         st.caption(wi.GARG)
-    if inputs["surface"] == dz.RCC:
+    if surface == dz.RCC:
         st.caption(wi.RECTANGULAR)
 
     if pick == wi.SILT:
         result = silt_scenario(des, freeboard, lined)
     elif pick in (wi.WEEDS, wi.OLD):
-        result = rough_scenario(des, freeboard, pick == wi.WEEDS)
+        result = rough_scenario(des, freeboard, pick == wi.WEEDS, case.lining)
     else:
-        result = discharge_scenario(des, freeboard, lined, pick == wi.EXCESS)
+        result = discharge_scenario(des, freeboard, lined, pick == wi.EXCESS, case.lining)
     if isinstance(result, tuple):
         r, assumed = result
         code_fb, clause = iscodes.min_freeboard(des.Q, lined)
@@ -649,8 +651,17 @@ def what_if_tab(des, freeboard, lined):
 
 
 with tabs[3]:
-    which_canal()
-    what_if_tab(des, freeboard, lined)
+    # The scenarios belong to the kind of canal chosen in the Design tab, also before that canal is designed.
+    if inputs["surface"] == picked:
+        which_canal()
+        what_if_tab(case, picked)
+    else:
+        sample = dz.sample(picked)
+        which_canal(dz.solve(sample), sample, yours=False)
+        if designed:
+            st.warning(f"You chose {AN[picked]} canal in the Design tab but have not designed it yet, so this is a sample. "
+                       "Fill in its values there and press **Design this canal** to use your own.")
+        what_if_tab(dz.solve(sample), picked)
 
 
 # ---------------------------------------------------------------------------

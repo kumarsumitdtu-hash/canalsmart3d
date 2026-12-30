@@ -45,7 +45,7 @@ SAMPLE = dict(surface=UNLINED, method=BY_SOIL, Q=10.0, d_mm=STANDARD_SILT, z=0.5
               position=iscodes.CUTTING, bank_soil=iscodes.ALLUVIAL)
 
 
-# A canal of each kind, only to list which checks that kind gets before the user has designed one.
+# A canal of each kind, for its list of checks and its What if scenarios before the user has designed one.
 _EXAMPLE = {
     UNLINED: dict(surface=UNLINED, Q=20.0, d_mm=STANDARD_SILT, inv=4000, ratio=6.0, m=1.0, n=0.020,
                   z=1.5, bank_soil="Sandy loam"),
@@ -53,6 +53,11 @@ _EXAMPLE = {
                 z=1.5, bank_soil="Sandy loam"),
     RCC: dict(surface=RCC, Q=20.0, inv=5000, B_rect=6.0, n=0.015),
 }
+
+
+def sample(surface: str) -> dict:
+    """Inputs of a sample canal of this kind."""
+    return SAMPLE if surface == SAMPLE["surface"] else dict(_EXAMPLE[surface], shape=TRAPEZOIDAL)
 
 
 def checks_for(surface: str, method: str = "", shape: str = "") -> list[tuple[str, str]]:

@@ -34,7 +34,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Ghaas hawa me hilti hai, patte paani ke saath behte hain.
    - Report ke liye axes wale figures ka toggle neeche hai.
 3. **Compare canal types**: ek silt slider se charon sections ek hi scale pe bharte hain, saath me capacity loss graph.
-4. **What if scenario**: canal banne ke baad halat badle to kya hoga? Scenario canal ke type se aate hain:
+4. **What if scenario**: canal banne ke baad halat badle to kya hoga? Scenario Design tab me chuni hui canal ke type se aate hain (design karne se pehle us type ki sample canal dikhti hai):
    - Unlined: silt jamna, weeds, zyada paani, kam discharge.
    - Lined aur RCC: silt jamna, zyada paani, kam discharge, purani lining. (Lined me weeds nahi, kyunki IS 10430 uska n nahi deta.)
    - Har scenario me: description, kyun hota hai (har reason ke saath IS clause ya Garg ka page), user ki values, result, pehle aur baad ka section, graph, step-by-step solution.
