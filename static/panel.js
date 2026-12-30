@@ -1,6 +1,6 @@
 // Controls and readouts beside the 3D view: sliders, roughness and the float test.
 import { animate, hover, press, springValue, stagger } from 'framer-motion/dom';
-import { along, runScour, scourSetup } from './scour.js';
+import { along, makeAcross, runScour, scourSetup } from './scour.js';
 import { bankFullPct, flowStatus, inWeedsRange, weedsFor, weedsLimits } from './hydro.js';
 
 const $ = (id) => document.getElementById(id);
@@ -136,9 +136,9 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   // Bed scour of an unlined canal: static/scour.js runs five years once, the slider picks the month.
   function initScour() {
     $('scour').hidden = false; bind('bring');
-    $('sc-note').textContent = `Assumed: this flow all the time, loose bed grains of ${C.dmm.toFixed(2)} mm, no clay, no bank slips. `
+    $('sc-note').textContent = `Assumed: this flow all the time, loose bed grains of ${C.dmm.toFixed(2)} mm, no clay, no bank slips, a straight canal without bends or structures. `
       + 'Bed load only, by Garg eq 4.51 (p. 134), with a sediment balance. Not checked against a measured canal.';
-    let key = '', set = null, run = null, playing = null;
+    let key = '', set = null, run = null, across = null, playing = null;
     const stop = () => { playing?.stop(); playing = null; $('sc-play').textContent = 'Play 5 years'; };
     const play = () => {
       if (playing) { stop(); return; }
@@ -170,14 +170,15 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
         $('sc-graph').style.display = can ? 'block' : 'none';
         if (!can) { say('Water is over the bank, so scour is not worked out.'); return null; }
         const id = JSON.stringify(flow);
-        if (id !== key) { set = scourSetup(flow); run = runScour(set, 5); key = id; }
+        if (id !== key) { set = scourSetup(flow); run = runScour(set, 5); across = makeAcross(set, model.half(0)); key = id; }
         graph(s.months);
         if (!set.full) { say('This flow cannot move the bed grains, so the bed does not scour.'); return null; }
         if (!(set.deepest > 1e-4)) { say('The water brings all the silt it can carry, so the bed does not scour.'); return null; }
         if (!s.months) { say('The water can pick up silt from the bed. Move the time or press Play.'); return null; }
         const e = along(run, s.months, 0), depth = along(run, s.months, 0, 'depth'), drop = e - depth + set.h;
-        say(`At the head the bed is ${(100 * e).toFixed(0)} cm lower and the water level is ${(100 * drop).toFixed(0)} cm lower. At 1 km the bed is ${(100 * along(run, s.months, 1000)).toFixed(0)} cm lower.`);
-        return { run, shot: s.months, h: set.h, drop, depth };
+        const mid = across.at(e)[0], far = across.at(along(run, s.months, 1000))[0], cm = (v) => `${(100 * v).toFixed(0)} cm`;
+        say(`At the head the bed is ${cm(mid)} lower in the middle, ${cm(e)} on average, and the water level is ${cm(drop)} lower. At 1 km the middle is ${cm(far)} lower.`);
+        return { run, across, shot: s.months, h: set.h, drop, depth };
       },
     };
   }

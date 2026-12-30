@@ -58,3 +58,30 @@ export function along(run, shot, s, key = 'down') {
   const v = run.shots[Math.min(shot, run.shots.length - 1)][key], x = Math.max(0, Math.min(v.length - 1.001, s / run.dx - 0.5)), i = Math.floor(x);
   return v[i] + (v[i + 1] - v[i]) * (x - i);
 }
+
+// ---- across the bed: most in the middle, least at the foot of the banks ----
+// Shear across a flat bed with the banks holding the water back, Shiono and Knight (1991) with their usual
+// eddy viscosity 0.07: share = 1 - cosh(k y)/cosh(k b). Sand also slides back if the pit is steeper than its
+// angle of repose. The average over the width stays the value of the sediment balance.
+export const NODES = 24, REPOSE = Math.tan(30 * Math.PI / 180);                         // 30 degrees: assumed
+export function makeAcross({ h, q, shear, grip, dMm }, half) {
+  const k = Math.sqrt(2 / 0.07) * Math.pow(shear / 1000 / (q / h) ** 2, 0.25) / h;
+  const lat = Array.from({ length: NODES + 1 }, (_, i) => half * Math.sin(Math.PI / 2 * i / NODES));      // middle to foot, closer near the foot
+  const share = (y) => 1 - (Math.exp(k * (y - half)) + Math.exp(-k * (y + half))) / (1 + Math.exp(-2 * k * half));
+  const load = lat.map((y) => bedLoad(grip * share(y), dMm) / (bedLoad(grip * share(0), dMm) || 1));
+  const mean = (d) => { let a = 0; for (let i = 0; i < NODES; i++) a += (d[i] + d[i + 1]) / 2 * (lat[i + 1] - lat[i]); return a / half; };
+  const cut = (c) => {
+    const d = load.map((v) => c * v);
+    for (let i = NODES - 1; i >= 0; i--) d[i] = Math.min(d[i], d[i + 1] + REPOSE * (lat[i + 1] - lat[i]));   // from the foot inwards
+    return d;
+  };
+  const steepest = mean(cut(1e9));
+  return { lat, share, at(average) {                                                     // depths at lat for this average
+    if (!(average > 0)) return lat.map(() => 0);
+    if (average >= 0.98 * steepest) return cut(1e9).map((d) => d * average / steepest);  // a narrow, deep pit: the banks would slip in
+    let lo = 0, hi = average;
+    while (mean(cut(hi)) < average) hi *= 2;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (mean(cut(m)) < average) lo = m; else hi = m; }
+    return cut(hi);
+  } };
+}

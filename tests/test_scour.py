@@ -75,3 +75,24 @@ def test_grid_is_fine_enough():
     a, b = run(years=2)[2], run(years=2, cells=1200)[2]
     for s in (100, 500, 1500, 3000):
         assert at(a, s) == pytest.approx(at(b, s), abs=0.03)
+
+
+ACROSS = """
+import { scourSetup, makeAcross } from './static/scour.js';
+let raw = ''; for await (const c of process.stdin) raw += c;
+const { flow, half, average } = JSON.parse(raw), a = makeAcross(scourSetup(flow), half);
+console.log(JSON.stringify({ lat: a.lat, depth: a.at(average) }));
+"""
+
+
+@pytest.mark.parametrize("half, average", [(6.17, 0.05), (6.17, 0.8), (1.0, 0.05), (30.0, 1.0)])
+def test_scour_across_the_bed(half, average):
+    des = h.lacey(10, 1.0)
+    flow = dict(h=des.D, V=des.V, R=des.section.props(des.D)[2], n=des.n, S=des.S, dMm=0.32, bring=0)
+    r = json.loads(subprocess.run(["node", "--input-type=module", "-e", ACROSS], input=json.dumps(dict(flow=flow, half=half, average=average)),
+                                  cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    y, d = r["lat"], r["depth"]
+    steps = list(zip(y, y[1:], d, d[1:]))
+    assert sum((a + b) / 2 * (q - p) for p, q, a, b in steps) / half == pytest.approx(average, rel=1e-3)    # same volume as the balance
+    assert all(b <= a + 1e-9 for _, _, a, b in steps) and d[0] > average and d[-1] == pytest.approx(0, abs=1e-6)
+    assert max((a - b) / (q - p) for p, q, a, b in steps) < 0.5774 * 1.06                                   # sand does not stand steeper
