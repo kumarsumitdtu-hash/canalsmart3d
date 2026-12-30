@@ -6,6 +6,7 @@ calculation. Clause numbers were checked on the printed pages of the codes.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 import hydraulics as h
@@ -199,6 +200,7 @@ class Desilting:
     km: float
     price: float | None         # Rs per m³
     rate: float | None
+    yearly: tuple[float, ...] = ()      # silt of each year after the cleaning, m. Used in place of `rate`
 
     @property
     def removed(self):
@@ -215,15 +217,59 @@ class Desilting:
     @property
     def years(self):
         """Years until the silt is back at the limit. None without a rate, or when the canal is still past the limit."""
-        return (self.limit - self.after.silt) / self.rate if self.rate and self.after.silt < self.limit else None
+        room = self.limit - self.after.silt
+        if room <= 0:
+            return None
+        if not self.yearly:
+            return room / self.rate if self.rate else None
+        for year, silt in enumerate(self.yearly):
+            if silt >= room:
+                return year + room / silt
+            room -= silt
+        return len(self.yearly) + room / self.average       # past the years given: their average goes on
+
+    @property
+    def average(self):
+        return sum(self.yearly) / len(self.yearly)
+
+    @property
+    def beyond(self):
+        """The years given end before the limit is reached."""
+        return self.after.silt + sum(self.yearly) < self.limit
+
+    @property
+    def beds(self):
+        """Silt on the bed at the end of each year, up to the year in which it reaches the limit."""
+        out, bed = [], self.after.silt
+        for silt in self.yearly:
+            if bed >= self.limit:
+                break
+            bed += silt
+            out.append(bed)
+        return out
+
+
+def parse_years(text: str) -> tuple[float, ...]:
+    """'8, 3, 6' in cm -> metres. ValueError says what is wrong, in words for the user."""
+    try:
+        values = [float(v) for v in re.split(r"[\s,;]+", text.strip(" \t,;"))]
+    except ValueError:
+        raise ValueError("Write only numbers with commas between them, e.g. 8, 3, 6, 9.") from None
+    if not all(0 <= v <= 1000 for v in values):       # also refuses nan and inf
+        raise ValueError("Each year's silt must be from 0 to 1000 cm.")
+    if len(values) > 50:
+        raise ValueError("Enter 50 years or fewer.")
+    if not any(values):
+        raise ValueError("At least one year must have some silt.")
+    return tuple(v / 100 for v in values)
 
 
 def desilt(des: h.Design, before: h.SiltResult, removed: float, km: float, freeboard: float, least: float,
-           price: float | None = None, rate: float | None = None) -> Desilting:
+           price: float | None = None, rate: float | None = None, yearly: tuple[float, ...] = ()) -> Desilting:
     """Take `removed` metres off the top of the silt, over `km` of canal."""
     left = max(0.0, round(before.silt - removed, 6))
     return Desilting(before, h.silt_effect(des, left, 0, freeboard), h.silt_at_capacity(des, least),
-                     h.silt_volume_per_km(des, before.silt) - h.silt_volume_per_km(des, left), km, price, rate)
+                     h.silt_volume_per_km(des, before.silt) - h.silt_volume_per_km(des, left), km, price, rate, yearly)
 
 
 def desilt_verdict(des: h.Design, d: Desilting, least: float) -> tuple[str, str]:
@@ -246,7 +292,21 @@ def desilt_steps(des: h.Design, d: Desilting) -> list[str]:
            f"{d.km * 1000:,.0f} m = {d.volume:,.0f} m³"]
     if d.cost:
         out.append(f"Cost = {d.volume:,.0f} m³ x Rs {d.price:,g} = {rupees(d.cost)}")
-    if d.years is not None:
+    if d.years is not None and d.yearly:
+        room, n = (d.limit - a.silt) * 100, len(d.yearly)
+        out.append(f"Room for silt after cleaning = silt at your limit - silt left = {d.limit * 100:.1f} - {a.silt * 100:.1f} = {room:.1f} cm")
+        if d.beyond:
+            total = sum(d.yearly) * 100
+            out.append(f"Silt in the {n} years given = {total:.1f} cm, so {room - total:.1f} cm of room is left. "
+                       f"Average = {total:.1f} / {n} = {d.average * 100:.2f} cm per year")
+            out.append(f"Next cleaning = {n} + {room - total:.1f} / {d.average * 100:.2f} = {d.years:.1f} years")
+        else:
+            year = len(d.beds)
+            done, last = sum(d.yearly[:year - 1]) * 100, d.yearly[year - 1] * 100
+            out.append(f"After {year - 1} years {done:.1f} cm has settled, so {room - done:.1f} cm of room is left. "
+                       f"Year {year} brings {last:g} cm")
+            out.append(f"Next cleaning = {year - 1} + {room - done:.1f} / {last:g} = {d.years:.1f} years")
+    elif d.years is not None:
         out.append(f"Next cleaning = (silt at your limit - silt left) / rate = ({d.limit:.3f} - {a.silt:.2f}) / {d.rate:.3f} "
                    f"= {d.years:.1f} years")
     return out

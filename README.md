@@ -38,7 +38,7 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Unlined: silt jamna, weeds, zyada paani, kam discharge.
    - Lined aur RCC: silt jamna, zyada paani, kam discharge, purani lining. (Lined me weeds nahi, kyunki IS 10430 uska n nahi deta.)
    - Har scenario me: description, kyun hota hai (har reason ke saath IS clause ya Garg ka page), user ki values, result, pehle aur baad ka section, graph, step-by-step solution.
-   - **Desilting** (silt wale scenario me): user batata hai kitni cm silt nikalni hai aur kitne km. App bachi silt ke saath capacity, water level, freeboard, kul matra (m³), cost aur agli safai kitne saal baad, sab nikaalti hai.
+   - **Desilting** (silt wale scenario me): user batata hai kitni cm silt nikalni hai aur kitne km. App bachi silt ke saath capacity, water level, freeboard, kul matra (m³), cost aur agli safai kitne saal baad, sab nikaalti hai. Har saal ki silt alag ho toh user saal wise values likhta hai, aur app unhe jod kar batati hai kis saal limit aayegi.
    - Desilting ka rate (Rs per m³), silting rate, purani lining ka n, aur safai ki limit user ki apni values hain, kisi IS code se nahi.
    Texts aur calculation: `whatif.py`.
 5. **About**: methods aur limitations.

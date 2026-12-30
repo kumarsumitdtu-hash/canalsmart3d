@@ -100,3 +100,30 @@ def test_least_depth_to_remove_is_enough():
     cm = int(re.search(r"at least (\d+) cm", text)[1])
     assert wi.desilt_verdict(KENNEDY, wi.desilt(KENNEDY, before, cm / 100, 1.0, 0.75, 80), 80)[0] == wi.GOOD
     assert wi.desilt_verdict(KENNEDY, wi.desilt(KENNEDY, before, (cm - 1) / 100, 1.0, 0.75, 80), 80)[0] == wi.WARN
+
+
+def test_silt_that_differs_every_year():
+    before = h.silt_effect(RECT, 0.3, 0, 0.75)
+    limit = h.silt_at_capacity(RECT, 80)
+    run = lambda *yearly: wi.desilt(RECT, before, 0.25, 1.0, 0.75, 80, rate=0.05, yearly=yearly)
+    room = limit - 0.05
+    # By hand: the third year brings twice the room that is left, so the limit comes halfway through it
+    d = run(0.4 * room, 0.2 * room, 0.8 * room, 0.1)
+    assert d.years == pytest.approx(2.5) and not d.beyond
+    assert d.beds == pytest.approx([0.05 + 0.4 * room, 0.05 + 0.6 * room, 0.05 + 1.4 * room])
+    assert "2.5 years" in wi.desilt_steps(RECT, d)[-1]
+    # The years given end at 60% of the room, so their average, 30% a year, fills the rest
+    d = run(0.4 * room, 0.2 * room)
+    assert d.beyond and d.years == pytest.approx(2 + 0.4 / 0.3)
+    # The same silt every year is the one-rate case, and a year without silt adds a year
+    assert run(0.05, 0.05).years == pytest.approx(run().years)
+    assert run(0.0, 2 * room).years == pytest.approx(1.5)
+    # Still past the limit after cleaning: no years
+    assert wi.desilt(RECT, h.silt_effect(RECT, 1.5, 0, 0.75), 0.01, 1.0, 0.75, 80, yearly=(0.05,)).years is None
+
+
+def test_reading_the_yearly_silt():
+    assert wi.parse_years(" 8, 3.5 6;0, ") == pytest.approx((0.08, 0.035, 0.06, 0.0))
+    for bad in ("8, x", ",", "0, 0", "-1, 5", "nan", "inf", "1001", "1 " * 51):
+        with pytest.raises(ValueError):
+            wi.parse_years(bad)

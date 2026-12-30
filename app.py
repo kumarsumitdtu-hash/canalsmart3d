@@ -467,17 +467,17 @@ def before_and_after(des, r, freeboard):
                + (" The water does not fit between the banks, so it is drawn up to the top." if r.overtopping else ""))
 
 
-def curve(x, y, now, title, x_title, y_title, hover, limits, x_range=None):
+def curve(x, y, now, title, x_title, y_title, hover, limits, x_range=None, mark="Now", key="wi_curve"):
     """Line with the present state marked. limits: (height, colour, text)."""
     fig = go.Figure(go.Scatter(x=x, y=y, mode="lines", line=dict(color=palette.WATER, width=3), fill="tozeroy",
                                fillcolor="rgba(23,126,143,0.12)", hovertemplate=hover))
-    fig.add_trace(go.Scatter(x=[now[0]], y=[now[1]], mode="markers+text", text=["Now"], textposition="top center",
-                             marker=dict(size=13, color=palette.SILT), hovertemplate="Now: " + hover))
+    fig.add_trace(go.Scatter(x=[now[0]], y=[now[1]], mode="markers+text", text=[mark], textposition="top center",
+                             marker=dict(size=13, color=palette.SILT), hovertemplate=mark + ": " + hover))
     for at, color, text in limits:
         fig.add_hline(y=at, line_dash="dash", line_color=color, annotation_text=text, annotation_position="bottom left")
     fig.update_layout(title=title, height=360, showlegend=False, xaxis_title=x_title, yaxis_title=y_title,
                       yaxis_rangemode="tozero", xaxis_range=x_range)
-    st.plotly_chart(fig, width="stretch", key="wi_curve")
+    st.plotly_chart(fig, width="stretch", key=key)
 
 
 def rise_metrics(r, freeboard):
@@ -553,6 +553,8 @@ def desilting(des, now, freeboard, lined, least, rate):
                 rate = st.number_input("Silting rate (cm per year), if you know it", 0.1, 100.0, None, 0.5, key="wi_rate",
                                        format="%g", placeholder="Optional")
                 rate = rate and rate / 100
+        years = st.text_input("Silt in each year after cleaning (cm), if it is not the same every year", key="wi_yearly",
+                              placeholder="Optional, e.g. 8, 3, 6, 9 for years 1 to 4. Used in place of the one rate")
         st.caption("The cost and the silting rate are your own values. The app does not predict them.")
     if cm is None or km is None:
         st.info("Fill in the silt to remove and the length to see what cleaning gives back.")
@@ -560,7 +562,12 @@ def desilting(des, now, freeboard, lined, least, rate):
     if cm > depth + 0.05:
         st.error(f"There is only {depth:g} cm of silt on the bed. Enter {depth:g} cm or less.")
         return []
-    d = wi.desilt(des, now, cm / 100, km, freeboard, least, price, rate)
+    try:
+        yearly = wi.parse_years(years) if years and years.strip() else ()
+    except ValueError as e:
+        st.error(f"Silt in each year: {e}")
+        return []
+    d = wi.desilt(des, now, cm / 100, km, freeboard, least, price, rate, yearly)
     level, text = wi.desilt_verdict(des, d, least)
     getattr(st, level)(text)
     show_metrics([("Silt taken out", f"{d.volume:,.0f} m³"), *([("Cost", wi.rupees(d.cost))] if d.cost else []),
@@ -577,11 +584,40 @@ def desilting(des, now, freeboard, lined, least, rate):
     a, b = st.columns(2)
     for col, r, title, key in ((a, now, "Before cleaning", "wi_dirty"), (b, d.after, "After cleaning", "wi_cleaned")):
         col.plotly_chart(viz.section_2d(des, r.silt, min(r.wl_same_q, des.D + freeboard), freeboard, title), width="stretch", key=key)
-    if d.years is not None:
+    if d.years is not None and yearly:
+        yearly_silt(des, d)
+    elif d.years is not None:
         st.write(f"At {d.rate * 100:g} cm per year the canal is back at your limit, {d.limit * 100:.0f} cm of silt, "
                  f"{d.years:.1f} years after this cleaning.")
     st.caption("The volume is of silt as it lies on the bed. Loose silt takes up more room when it is carried away.")
     return wi.desilt_steps(des, d)
+
+
+def yearly_silt(des, d):
+    """The silt after cleaning, year by year, when every year brings a different depth."""
+    st.markdown("**Silt after cleaning, year by year**")
+    share = lambda bed: f"{100 * h.silt_effect(des, bed).capacity / des.Q:.0f}%" if bed < 0.95 * des.D else "canal is full of silt"
+    st.table(pd.DataFrame([(str(i), f"{silt * 100:g} cm", f"{bed * 100:.1f} cm", share(bed),
+                            "Limit reached, clean in this year" if bed >= d.limit else "Within your limit")
+                           for i, (silt, bed) in enumerate(zip(d.yearly, d.beds), 1)],
+                          columns=["Year", "Silt that year", "Silt on the bed", "Share of design capacity", "Result"]).set_index("Year"))
+    x, y = [*range(len(d.beds) + 1)], [d.after.silt * 100, *(bed * 100 for bed in d.beds)]
+    if d.beyond:
+        x, y = [*x, d.years], [*y, d.limit * 100]
+    curve(x, y, (d.years, d.limit * 100), "Silt on the bed after cleaning", "Years after cleaning", "Silt on the bed (cm)",
+          "%{x:.1f} years, %{y:.1f} cm<extra></extra>",
+          [(d.limit * 100, palette.ALERT, f"Your limit, {d.limit * 100:.0f} cm")], mark="Clean here", key="wi_curve_years")
+    if d.beyond:
+        st.write(f"The {len(d.yearly)} years you gave do not reach your limit. If their average, {d.average * 100:.1f} cm per year, "
+                 f"goes on after that, the next cleaning comes {d.years:.1f} years after this one.")
+    else:
+        st.write(f"The silt reaches your limit, {d.limit * 100:.0f} cm, in year {len(d.beds)}: {d.years:.1f} years after this cleaning.")
+    low, high = min(d.yearly), max(d.yearly)
+    if 0 < low < high:
+        room = d.limit - d.after.silt
+        st.write(f"If every year were like your worst one ({high * 100:g} cm) it would take {room / high:.1f} years, and like your "
+                 f"mildest one ({low * 100:g} cm) {room / low:.1f} years.")
+    st.caption("Silt of the coming years is not known in advance. Enter the values measured in past years as a guide.")
 
 
 def rough_scenario(des, freeboard, weeds, lining):
