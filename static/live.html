@@ -71,12 +71,15 @@ hr{border:0;border-top:1px solid var(--line);margin:1px 0;width:100%}
   #views{flex-wrap:nowrap;overflow-x:auto;left:0;right:0;bottom:0;padding:8px 10px;scrollbar-width:none}#views>*{flex:none}
   /* keep the main sliders next to the canal, so both are on screen */
   #panel>*{order:2}#panel>.main{order:0}#panel>#status,#panel>#bar,#panel>#bar-note{order:1}}
+#scour{display:flex;flex-direction:column;gap:9px}#scour[hidden]{display:none}
+#scour h3{margin:0;font-size:14px}#scour svg{display:block;width:100%;height:auto}#scour text{font-size:11px;fill:var(--soft)}
+#sc-text{margin:0;font-weight:600}#bring,#months{accent-color:var(--silt)}
 </style></head><body>
 <div id="app">
   <div id="stage">
     <div id="hint">Drag to look around.<br>Tap any part to measure it.<br>Pull the round grip to move the water.<br><span id="wave"></span></div>
     <div id="legend">Water velocity<i></i><span>0</span><span id="legend-max"></span></div>
-    <div class="tag" id="tag-wl"><span></span></div><div class="tag" id="tag-fsl">Design level</div><div class="tag" id="tag-silt"></div>
+    <div class="tag" id="tag-wl"><span></span></div><div class="tag" id="tag-fsl">Design level</div><div class="tag" id="tag-silt"></div><div class="tag" id="tag-bar" style="color:#ffd27a"></div><div class="tag" id="tag-dug"></div>
     <div id="pin"><div></div><div></div></div>
     <div class="grip" id="grip-wl"><i></i><span></span></div><div class="grip" id="grip-silt"><i></i><span></span></div>
     <div id="views">
@@ -96,7 +99,7 @@ hr{border:0;border-top:1px solid var(--line);margin:1px 0;width:100%}
     <div id="bar" role="img" aria-label="Water level between the bed and the bank top"><i></i><b></b></div>
     <p class="note" id="bar-note">Water level. The mark is the design level and the right end is the bank top.</p>
     <dl>
-      <div><dt>Capacity</dt><dd><span id="r-cap"></span><small id="r-cap2"></small></dd></div>
+      <div><dt id="cap-name">Capacity</dt><dd><span id="r-cap"></span><small id="r-cap2"></small></dd></div>
       <div><dt>Velocity</dt><dd><span id="r-v"></span><span id="r-v-none" hidden>n/a</span><small id="r-v2"></small></dd></div>
       <div><dt>Freeboard left</dt><dd><span id="r-fb"></span><small id="r-fb2"></small></dd></div>
       <div id="vol-cell"><dt>Silt to remove</dt><dd><span id="r-vol"></span><small id="r-vol2"></small></dd></div>
@@ -105,6 +108,16 @@ hr{border:0;border-top:1px solid var(--line);margin:1px 0;width:100%}
     <label class="s main" id="silt-row"><span>Silt on the bed</span><span id="silt-v"></span><input type="range" id="silt" min="0" step="1"></label>
     <label class="s main"><span>Water released</span><span id="q-v"></span><input type="range" id="q" min="10" max="150" step="1"></label>
     <label class="s main" id="n-row" hidden><span>Roughness n, weeds</span><span id="n-v"></span><small id="n-range"></small><input type="number" id="n" step="0.001"><small id="n-is"></small></label>
+    <div id="scour" hidden>
+      <hr>
+      <h3>Bed scour (estimate)</h3>
+      <label class="s"><span>Silt the water brings</span><span id="bring-v"></span><input type="range" id="bring" min="0" max="100" step="5"><small>As a share of the bed load it can carry. 0% is clear water, as from a reservoir.</small></label>
+      <label class="s"><span>Canal has run for</span><span id="months-v"></span><input type="range" id="months" min="0" max="60" step="1"></label>
+      <div class="row"><button id="sc-play">Play 5 years</button></div>
+      <p id="sc-text"></p>
+      <svg id="sc-graph" viewBox="0 0 284 104" role="img" aria-label="Bed level along the canal"></svg>
+      <p class="note" id="sc-note"></p>
+    </div>
     <hr>
     <div class="row"><button id="float">Drop a float</button><button id="reset">Reset</button></div>
     <p class="note" id="float-out">Times a float between two poles 10 m apart, as in a field velocity test.</p>

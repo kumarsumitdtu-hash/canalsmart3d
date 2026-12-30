@@ -46,6 +46,7 @@ def scene_data(des: h.Design, freeboard=0.5, lined=False, curved=False, ve=1.5, 
         # hydraulics, for static/hydro.js
         D=des.D, S=des.S, n=des.n, Q=des.Q, V=des.V, freeboard=freeboard, dmm=d_mm,
         m=None if lined else des.extra.get("m", 1.0),
+        scour=bool(not lined and d_mm and des.B),              # an earth bed: static/scour.js
         secY=np.asarray(des.section.y).tolist(), secX=np.asarray(des.section.x).tolist(),
         weeds=None if lined else dict(range=iscodes.WEEDS_RANGE, hint=iscodes.WEEDS_HINT,      # the table is for unlined canals
                                       rows=[dict(name=name, n=n, row=row) for name, n, row in iscodes.WEEDS]),

@@ -22,8 +22,8 @@ export function initHandles({ host, reduced, model, top, maxSilt, screen, set, s
         tip.textContent = `Silt ${(g.level * 100).toFixed(0)} cm`;
       } else {
         // The release that runs at this level, within the range of the slider.
-        const design = st.Q / st.share, share = Math.max(0.1, Math.min(+document.getElementById('q').max / 100, model.discharge(g.level, st.silt, st.n) / design));
-        g.level = Math.min(top, model.normalDepth(share * design, st.silt, st.n));
+        const drop = st.scour ? st.scour.drop : 0, design = st.Q / st.share, share = Math.max(0.1, Math.min(+document.getElementById('q').max / 100, model.discharge(g.level + drop, st.silt, st.n) / design));
+        g.level = Math.min(top, model.normalDepth(share * design, st.silt, st.n) - drop);
         set('q', share * 100);
         tip.textContent = `Release ${(share * design).toFixed(1)} cumecs`;
       }

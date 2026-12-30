@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { makeModel } from './hydro.js';
 import { initPanel } from './panel.js';
 import * as P from './physics.js';
+import { along } from './scour.js';
 import { animate } from 'framer-motion/dom';
 import { initHandles } from './handles.js';
 import { SUN, HAZE, EXTINCTION, SKY_GLSL, makeSky, makeTrees, makeTufts } from './nature.js';
@@ -308,7 +309,11 @@ const LINING = {
 }[C.lined ? C.lining : ''];
 // canal body
 if (LINING) M.concrete.color.set(LINING.tint);
-add(strip(C.inner.y, C.inner.z, C.lined ? 3.0 : 4.0, C.lined ? 3.0 : 4.0), C.lined ? M.concrete : M.soil).userData.part = 'canal';
+const EARTH = !!C.scour, TOE = model.half(0);           // an earth bed can scour; it is drawn apart from the sides
+if (EARTH) {
+  const half = C.inner.y.length / 2;
+  for (const [from, to] of [[0, half], [half, 2 * half]]) add(strip(C.inner.y.slice(from, to), C.inner.z.slice(from, to), 4, 4), M.soil).userData.part = 'canal';
+} else add(strip(C.inner.y, C.inner.z, C.lined ? 3.0 : 4.0, C.lined ? 3.0 : 4.0), C.lined ? M.concrete : M.soil).userData.part = 'canal';
 for (const sg of [-1, 1]) {
   const ry = C.road.map((v) => sg * v).sort((a, b) => a - b);
   add(strip(ry, [C.bank, C.bank], 5, 4), M.road).userData.part = 'road';
@@ -411,7 +416,10 @@ const water3d = {
   uMirror: { value: mirror.texture }, uMirrorAt: { value: mirror.matrix }, uMirrorSize: { value: mirror.size }, uWaves: { value: wn },
   ...nature.uniforms,
 };
-function traceBed(siltLevel) { for (let i = 0; i < BEDS; i++) water3d.uBed.value[i] = Math.max(siltLevel, bedAt(water3d.uHalf.value * i / (BEDS - 1))); }
+function traceBed(siltLevel) { for (let i = 0; i < BEDS; i++) {
+  const lat = water3d.uHalf.value * i / (BEDS - 1);
+  water3d.uBed.value[i] = lat <= TOE ? (siltLevel > 0.002 ? siltLevel : -digAt(12)) : Math.max(siltLevel, bedAt(lat));
+} }
 // Surface speed in lanes from the middle to the edge, at the speed the gate wave has the water moving.
 function carry() {
   const half = model.half(Math.min(levelHere(8), BANK));
@@ -519,20 +527,23 @@ const cut = new THREE.Group(); scene.add(cut);
 const cutMesh = (g, m, part) => { const o = new THREE.Mesh(g, m); o.userData.part = part; cut.add(o); return o; };
 const waterFace = cutMesh(new THREE.BufferGeometry(), waterFaceMat, 'water');
 const siltFace = cutMesh(new THREE.BufferGeometry(), M.silt, 'silt');
-cutMesh(face(C.face.y, C.face.top, C.face.bot, 2.5), M.strata, 'earth').receiveShadow = true;
+const earthFace = cutMesh(face(C.face.y, C.face.top, C.face.bot, 2.5), M.strata, 'earth'); earthFace.receiveShadow = true;
 const cutLine = (lat, z, color, dashed) => {
   const g = new THREE.BufferGeometry().setFromPoints(lat.map((y, j) => new THREE.Vector3(...world(-0.02, y, z[j]))));
   const l = new THREE.Line(g, dashed ? new THREE.LineDashedMaterial({ color, dashSize: 0.3, gapSize: 0.18 })
     : new THREE.LineBasicMaterial({ color }));
   if (dashed) l.computeLineDistances();
-  cut.add(l);
+  cut.add(l); return l;
 };
-cutLine(C.inner.y, C.inner.z, LINING ? LINING.edge : 0x3b2a1a, false);
+const bedLine = cutLine(C.inner.y, C.inner.z, LINING ? LINING.edge : 0x3b2a1a, false);
 { const x = model.half(C.D); cutLine([-x, x], [C.D, C.D], 0xffffff, true); }   // design water level
 
 function swap(mesh, geometry) { mesh.geometry.dispose(); mesh.geometry = geometry; }
 function cutArea(lo, hi, k) {     // filled part of the section between two levels
-  const ys = Array.from({ length: k }, (_, i) => lo + (hi - lo) * i / (k - 1)), xs = ys.map(model.half);
+  const ys = Array.from({ length: k }, (_, i) => lo + (hi - lo) * i / (k - 1));
+  if (lo < 0 && hi > 0) ys.push(0, 1e-4);              // the foot of the side slope, where a scoured bed drops
+  ys.sort((a, b) => a - b); k = ys.length;
+  const xs = ys.map(model.half);
   return face([...xs.map((v) => -v).reverse(), ...xs], new Array(2 * k).fill(hi), [...ys.slice().reverse(), ...ys], 1);
 }
 // Water surface as one row of vertices per chainage, so a gate wave can run along it.
@@ -550,11 +561,62 @@ const rowZ = new Float64Array(rowS.length).fill(-1);
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   water.frustumCulled = false;
 }
+
+// Bed scour. dug is the run of static/scour.js in use; digs is the depth drawn now, one value per chainage row.
+let dug = null;
+const digs = new Float64Array(rowS.length), falls = new Float64Array(rowS.length);
+const rowOf = (arr, s) => { const x = ROWS * Math.pow(Math.max(0, Math.min(1, s / FAR)), 1 / GROW), i = Math.min(ROWS - 1, Math.floor(x)); return arr[i] + (arr[i + 1] - arr[i]) * (x - i); };
+const digAt = (s) => (EARTH ? rowOf(digs, s) : 0), fallAt = (s) => (EARTH ? rowOf(falls, s) : 0);
+const PIT = [[-1, 0], [-1, 1], [-0.5, 1], [0, 1], [0.5, 1], [1, 1], [1, 0]];     // across the bed: share of the half width, share of the depth
+const bed = EARTH ? add(new THREE.BufferGeometry(), M.soil) : null, bars = new THREE.Group(); scene.add(bars);
+let dugLine = null;
+if (EARTH) {
+  bed.userData.part = 'bed'; bed.frustumCulled = false; bed.castShadow = false;
+  const m = PIT.length, n = rowS.length * m, idx = [];
+  for (let i = 0; i < ROWS; i++) for (let j = 0; j < m - 1; j++) { const a = i * m + j, b = a + m; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  bed.geometry.setIndex(idx);
+  for (const [name, size] of [['position', 3], ['uv', 2]]) bed.geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * size), size));
+  drawBed();
+  // Bed bars, Garg Art. 13.16 (p. 717): blocks 1.0 x 1.2 m and 1.5 m deep, top flush with the design bed, about 200 m apart.
+  const stuff = new THREE.MeshStandardMaterial({ color: 0xe6e2d6, roughness: 0.85 });
+  for (const s of [0.57, 200, 400, 600]) {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.5 * VE, 1.0), stuff), at = world(s, 0, -0.75);
+    block.position.set(...at); block.receiveShadow = block.castShadow = true; block.userData.part = 'bar'; bars.add(block);
+  }
+  for (const b of bars.children) b.visible = false;
+  dugLine = cutLine([-TOE, TOE], [0, 0], 0xffd27a, true); dugLine.visible = false;
+}
+function drawBed() {
+  const { position, uv } = bed.geometry.attributes, m = PIT.length;
+  rowS.forEach((s, i) => PIT.forEach(([f, d], j) => {
+    position.setXYZ(i * m + j, ...world(s, f * TOE, -d * digs[i])); uv.setXY(i * m + j, s / 4, (f * TOE + (j ? d : 0) * digs[i] * VE * Math.sign(f)) / 4);
+  }));
+  position.needsUpdate = uv.needsUpdate = true; bed.geometry.computeVertexNormals();
+}
+function dig(k) {                                       // towards the month asked for
+  if (!EARTH) return false;
+  let moved = false;
+  rowS.forEach((s, i) => {
+    const to = dug ? along(dug.run, dug.shot, s) : 0, drop = dug ? to - along(dug.run, dug.shot, s, 'depth') + dug.h : 0;
+    if (Math.abs(to - digs[i]) > 5e-4) { digs[i] += (to - digs[i]) * k; moved = true; }
+    if (Math.abs(drop - falls[i]) > 5e-4) falls[i] += (drop - falls[i]) * k;
+  });
+  dugLine.visible = !!dug && digs[0] > 0.004; for (const b of bars.children) b.visible = dugLine.visible;
+  if (!moved) return false;
+  drawBed(); redrawShadows();
+  // The cut face follows: two points at the foot of the sides go down with the bed.
+  const y = C.face.y.slice(), top = C.face.top.slice(), bot = C.face.bot.slice(), at = y.findIndex((v, j) => Math.abs(v + TOE) < 1e-6 && Math.abs(top[j]) < 1e-6) + 1;
+  y.splice(at, 0, -TOE, TOE); top.splice(at, 0, -digs[0], -digs[0]); bot.splice(at, 0, bot[0], bot[0]);
+  swap(earthFace, face(y, top, bot, 2.5));
+  const h = C.inner.y.length / 2, ly = C.inner.y.slice(), lz = C.inner.z.slice(); ly.splice(h, 0, -TOE, TOE); lz.splice(h, 0, -digs[0], -digs[0]);
+  bedLine.geometry.dispose(); bedLine.geometry = new THREE.BufferGeometry().setFromPoints(ly.map((v, j) => new THREE.Vector3(...world(-0.02, v, lz[j]))));
+  return true;
+}
 const surfaceAt = (wl) => (wl > BANK ? BANK + 0.06 : wl);          // flood water spreads over the bank top
 function drawSurface(k) {
   let moved = false;
   rowS.forEach((s, i) => {
-    const target = flow.levelAt(s), next = rowZ[i] < 0 ? target : rowZ[i] + (target - rowZ[i]) * k;
+    const target = flow.levelAt(s) - falls[i], next = rowZ[i] < 0 ? target : rowZ[i] + (target - rowZ[i]) * k;
     if (Math.abs(next - rowZ[i]) > 1e-5) { rowZ[i] = next; moved = true; }
   });
   if (!moved) return;
@@ -592,19 +654,23 @@ function paintField(st, wl) {
 let showField = false;
 const legend = document.getElementById('legend');
 function updateField(st) {
-  if (st !== fieldFor && Number.isFinite(st.wl)) {
-    field = P.velocityField(model, { wl: st.wl, silt: st.silt, V: st.V, R: st.R, S: C.S }); fieldFor = st;
-    if (showField) paintField(st, st.wl);
+  if ((!fieldFor || st !== fieldFor.of) && Number.isFinite(st.wl)) {
+    // Over a scoured bed: the same discharge in deeper water at the head, by continuity and Manning.
+    const e = dug ? along(dug.run, dug.shot, 0) : 0, wl = st.wl - (dug ? e - along(dug.run, dug.shot, 0, 'depth') + dug.h : 0), deeper = dug ? along(dug.run, dug.shot, 0, 'depth') / dug.h : 1;
+    fieldFor = { ...st, wl, silt: st.silt - e, V: st.V / deeper, deeper, of: st };
+    field = P.velocityField(model, { wl, silt: fieldFor.silt, V: fieldFor.V, R: st.R * deeper, S: C.S * Math.pow(deeper, -10 / 3) });
+    if (showField) paintField(fieldFor, wl);
     document.getElementById('legend-max').textContent = `${field.max.toFixed(2)} m/s`;
   }
   fieldMesh.visible = showField && !!field; legend.style.display = showField && cut.visible ? 'block' : 'none';
 }
 // Local velocity: the section's log law, scaled by how fast the gate wave has the water moving there.
-const currentAt = (s, lat, z) => (field ? field.u(lat, z) * Math.max(0, flow.velocityAt(s)) / fieldFor.V : 0);
+const currentAt = (s, lat, z) => (field ? field.u(lat, z) * Math.max(0, flow.velocityAt(s)) / fieldFor.of.V * fieldFor.deeper / (dug ? along(dug.run, dug.shot, s, 'depth') / dug.h : 1) : 0);
 const surfaceSpeed = (s, lat) => currentAt(s, lat, Math.min(levelHere(s), fieldFor ? fieldFor.wl : 0));
 
 const shown = { silt: -1, wl: -1, muddy: 0 };
-function drawLevels(s, wl) {
+const floorAt = (s) => (shown.silt > 0.002 ? shown.silt : -digAt(s));             // level of the bed in the flat part
+function drawLevels(s, wl, dugNow) {
   if (Math.abs(s - shown.silt) > 5e-4) {
     silt.visible = siltFace.visible = s > 0.002;
     if (silt.visible) {
@@ -612,11 +678,13 @@ function drawLevels(s, wl) {
       redrawShadows(); swap(silt, strip([-x, x], [s, s], 3, 3)); swap(siltFace, cutArea(0, s, 16));
     }
   }
-  if (Math.abs(wl - shown.wl) > 5e-4 || Math.abs(s - shown.silt) > 5e-4) {
-    swap(waterFace, cutArea(s, Math.max(s + 0.001, Math.min(wl, BANK)), 24));
+  if (dugNow || Math.abs(wl - shown.wl) > 5e-4 || Math.abs(s - shown.silt) > 5e-4) {
+    const s0 = s > 0.002 ? s : -digAt(0);
+    swap(waterFace, cutArea(s0, Math.max(s0 + 0.001, Math.min(wl, BANK)), 24));
   }
-  if (Math.abs(s - shown.silt) > 5e-4) traceBed(s);
-  shown.silt = s; shown.wl = wl;
+  const was = shown.silt; shown.silt = s;
+  if (dugNow || Math.abs(s - was) > 5e-4) traceBed(s);
+  shown.wl = wl;
 }
 
 // Leaves and foam carried on the surface: fastest in mid-channel, slow along the banks.
@@ -661,9 +729,9 @@ function moveGrains(dt) {
   if (!field) return;
   if (!C.dmm) return;
   const rounds = grainsReady ? 1 : 150, h = grainsReady ? dt : 0.15; grainsReady = true;     // start from a settled cloud
-  const p = grainGeo.attributes.position, flat = model.half(shown.silt);
+  const p = grainGeo.attributes.position, flat = model.half(Math.max(0, shown.silt));
   grains.forEach((g, i) => {
-    const wl = Math.min(levelHere(g.s), BANK), lat = g.f * model.half(wl), bed = Math.abs(lat) <= flat ? shown.silt : Math.max(shown.silt, bedAt(lat)), depth = Math.max(0.02, wl - bed);
+    const wl = Math.min(levelHere(g.s), BANK), lat = g.f * model.half(wl), bed = Math.abs(lat) <= flat ? floorAt(g.s) : Math.max(shown.silt, bedAt(lat)), depth = Math.max(0.02, wl - bed);
     let z = g.z * depth;
     if (h > 0) for (let r = 0; r < rounds; r++) z = P.grainStep(z, depth, fall, field.uStar, h);
     g.z = z / depth;
@@ -702,7 +770,7 @@ const VIEWS = {
   top: () => [V3(L0 * 0.35 - 0.1, span * 1.5 * wide(), centre(L0 * 0.35)[1]), V3(L0 * 0.35, 0, centre(L0 * 0.35)[1])],
 };
 VIEWS.under = () => {
-  const wl = Math.min(levelHere(2), BANK), z = shown.silt + 0.5 * (wl - shown.silt), a = world(1.5, 0, z), b = world(12, 0, z - 0.12 * (wl - shown.silt));
+  const wl = Math.min(levelHere(2), BANK), low = floorAt(6), z = low + 0.5 * (wl - low), a = dug ? world(9, 0.28 * TOE, z) : world(1.5, 0, z), b = dug ? world(0.6, 0, low + 0.35 * (wl - low)) : world(12, 0, z - 0.12 * (wl - low));
   return [V3(...a), V3(...b)];
 };
 let tween = null, glide = null, riding = false, rideS = 6;
@@ -781,13 +849,15 @@ function bedAt(lat) {            // canal boundary level at an offset
   return hi;
 }
 function describe(part, lat, z) {
-  const st = panel.current(), off = `${m2(Math.abs(lat))} from centre`, bed = bedAt(lat), top = Math.max(bed, st.silt);
+  const st = panel.current(), off = `${m2(Math.abs(lat))} from centre`, bed = bedAt(lat) - (Math.abs(lat) <= TOE ? digAt(0) : 0), top = Math.max(bed, st.silt || -1e3);
   switch (part) {
     case 'water':
       if (st.overtopping && Math.abs(lat) > C.road[0]) return ['Flood water', 'Canal has spilled over its bank'];
       return [`${currentAt(0, lat, Math.min(z, fieldFor ? fieldFor.wl : z)).toFixed(2)} m/s here`, `Water depth ${m2(Math.max(0, levelHere(0) - top))}, ${off}`];
     case 'silt': return [`Silt ${(100 * Math.max(0, st.silt - bed)).toFixed(0)} cm thick`, off];
     case 'canal': return [LINING ? LINING.name : 'Earth side slope', `${m2(z)} above bed, ${off}`];
+    case 'bed': return digAt(pinAt ? pinAt.s : 0) > 0.004 ? [`Bed scoured ${(100 * digAt(pinAt ? pinAt.s : 0)).toFixed(0)} cm`, `Below the design bed level, ${off}`] : ['Canal bed', `At the design bed level, ${off}`];
+    case 'bar': return ['Bed bar', 'Its top marks the design bed level'];
     case 'road': return ['Service road', `Bank top ${m2(BANK)} above bed`];
     case 'earth': return ['Soil below the canal', z >= 0 ? `${m2(z)} above bed level` : `${m2(-z)} below bed level`];
     default: return ['Natural ground', `${m2(C.ground)} above canal bed`];
@@ -803,7 +873,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!hit) { pinAt = null; return; }
   const { s, lat, z } = locate(hit.point);
   if (hit.object === water && !reduced) dropStone(s, lat);
-  pinAt = { point: hit.point.clone(), part: hit.object.userData.part, lat, z };
+  pinAt = { point: hit.point.clone(), part: hit.object.userData.part, s, lat, z };
   if (!reduced) animate(pin.children, { opacity: [0, 1], scale: [0.8, 1] }, { type: 'spring', bounce: 0.35, visualDuration: 0.25 });
 });
 const project = (v) => { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * host.clientWidth, y: (1 - p.y) / 2 * host.clientHeight, ok: p.z < 1 }; };
@@ -813,7 +883,7 @@ function place(el, v, show) {
   el.style.display = ok ? 'block' : 'none';
   if (ok) el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
 }
-const tagWl = document.getElementById('tag-wl'), tagFsl = document.getElementById('tag-fsl'), tagSilt = document.getElementById('tag-silt');
+const tagWl = document.getElementById('tag-wl'), tagFsl = document.getElementById('tag-fsl'), tagSilt = document.getElementById('tag-silt'), tagBar = document.getElementById('tag-bar'), tagDug = document.getElementById('tag-dug');
 
 // ---------------------------------------------------------------- loop ----
 const panel = initPanel({
@@ -844,16 +914,17 @@ function step(dt) {
     waveNote.style.display = 'block';
     waveNote.textContent = `Gate wave: ${Math.floor(waveTime / 60)} min ${Math.floor(waveTime % 60)} s, shown ${WAVE_SPEEDUP}× faster`;
   }
+  dug = st.scour || null; const dugNow = dig(k);
   drawSurface(k); updateField(st);
   const here = levelHere(0);
-  drawLevels(first ? st.silt : shown.silt + (st.silt - shown.silt) * k, here);
+  drawLevels(first ? st.silt : shown.silt + (st.silt - shown.silt) * k, here, dugNow);
   const muddy = st.v0ratio === null ? 0 : clamp01((1 - st.v0ratio) / 0.25);
   shown.muddy += (muddy - shown.muddy) * k;
   setWater(here);
 
   const live = reduced ? 0 : dt, mid = field ? surfaceSpeed(8, 0) : 0;
   water3d.uTime.value += live; if (field) carry();
-  P.advanceRipples(ripples, live, Math.max(0.05, here - shown.silt), mid);
+  P.advanceRipples(ripples, live, Math.max(0.05, here - floorAt(0)), mid);
   ripples.forEach((r, i) => water3d.uRipple.value[i].set(r.kx, r.ky, r.slope, r.phase));
   if (field) { moveDrift(live); moveGrains(live); moveFloat(dt); }
   for (const g of RINGS) if (g.z >= 0) { g.x += live * surfaceSpeed(Math.max(0, g.x), g.y); g.z = g.z > 9 ? -1 : g.z + dt; }
@@ -874,7 +945,7 @@ function step(dt) {
   camera.updateMatrixWorld();
   if (floatGroup.visible) redrawShadows();
   {   // below the surface, light fades within a few metres
-    const c = camera.position, spot = locate(c), under = c.x > 0 && spot.z < levelHere(c.x) && spot.z > bedAt(spot.lat) - 0.01 && Math.abs(spot.lat) < model.half(BANK);
+    const c = camera.position, spot = locate(c), under = c.x > 0 && spot.z < levelHere(c.x) && spot.z > bedAt(spot.lat) - 0.01 - (Math.abs(spot.lat) < TOE ? digAt(c.x) : 0) && Math.abs(spot.lat) < model.half(BANK);
 if (under) { scene.fog.color.copy(murk); scene.fog.density = 0.055 * optics.kd[1]; }     // shown clearer than life, or the canal could not be seen
     else { scene.fog.color.copy(HAZE); scene.fog.density = EXTINCTION; }
     sky.visible = !under; submerged = under;
@@ -886,12 +957,15 @@ if (under) { scene.fog.color.copy(murk); scene.fog.density = 0.055 * optics.kd[1
   place(pin, pinAt ? pinAt.point : null, !!pinAt);
   const front = cut.visible && camera.position.x < 0 && !riding;
   const at = (lat, z) => new THREE.Vector3(...world(-0.05, lat, z));
-  tagWl.firstElementChild.textContent = here > BANK ? 'Over the bank' : `Water ${m2(here)}`;
+  tagWl.firstElementChild.textContent = here > BANK ? 'Over the bank' : dug && digAt(0) > 0.004 ? `Water ${m2(here + digAt(0))} deep` : `Water ${m2(here)}`;
   tagSilt.textContent = `Silt ${(st.silt * 100).toFixed(0)} cm`;
   handles.update(front, Math.min(here, BANK), shown.silt);
   place(tagWl, at(0, Math.min(shown.wl, BANK)), front);
   const pa = project(at(0, Math.min(here, BANK))), pb = project(at(model.half(C.D), C.D)), roomy = Math.abs(pa.x - pb.x) > 100 || Math.abs(pa.y - pb.y) > 18;   // tags must not overlap
   place(tagFsl, at(model.half(C.D), C.D), front && Math.abs(here - C.D) > 0.04 * C.D && roomy);
+  if (EARTH) { tagBar.textContent = 'Design bed level'; tagDug.textContent = `Scour ${(100 * digAt(0)).toFixed(0)} cm`; }
+  const seeDug = front && EARTH && !!dug && digAt(0) > 0.05 * C.D;
+  place(tagBar, at(-TOE, 0), seeDug); place(tagDug, at(0.5 * TOE, -digAt(0)), seeDug);
   place(tagSilt, at(0, shown.silt / 2), front && st.silt >= 0.04 * C.D);
 }
 

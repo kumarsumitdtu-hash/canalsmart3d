@@ -1,0 +1,77 @@
+"""Bed scour in the 3D view (static/scour.js) against Garg's formulas and a sediment balance."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import hydraulics as h  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+SCRIPT = """
+import { scourSetup, runScour } from './static/scour.js';
+let raw = ''; for await (const c of process.stdin) raw += c;
+const { flow, years, cells } = JSON.parse(raw), set = scourSetup(flow), run = runScour(set, years, cells);
+console.log(JSON.stringify({ shear: set.shear, full: set.full, deepest: set.deepest, inflow: set.inflow, dx: run.dx, out: set.at(set.h),
+  shots: run.shots.map((s) => [...s.down]), last: [...run.shots.at(-1).depth] }));
+"""
+
+
+def run(des=None, d_mm=0.32, bring=0, years=2, cells=400):
+    des = des or h.lacey(10, 1.0)
+    R = des.section.props(des.D)[2]
+    flow = dict(h=des.D, V=des.V, R=R, n=des.n, S=des.S, dMm=d_mm, bring=bring)
+    out = subprocess.run(["node", "--input-type=module", "-e", SCRIPT], input=json.dumps(dict(flow=flow, years=years, cells=cells)),
+                         cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return des, R, json.loads(out)
+
+
+def at(r, s):
+    v, x = r["shots"][-1], s / r["dx"] - 0.5
+    i = int(x)
+    return v[i] + (v[i + 1] - v[i]) * (x - i)
+
+
+def test_bed_load_is_garg_eq_4_51():
+    des, R, r = run()
+    shear = 9810 * R * des.S
+    grain_n = (0.32e-3) ** (1 / 6) / 24
+    assert r["full"] == pytest.approx(0.417 * (shear * (grain_n / des.n) ** 1.5 - 0.687 * 0.32) ** 1.5, rel=1e-6)
+    assert r["full"] == pytest.approx(0.133, abs=0.002)
+
+
+def test_no_scour_when_the_water_brings_its_full_load_or_the_grains_are_heavy():
+    assert max(run(bring=100)[2]["shots"][-1]) < 1e-6
+    assert max(run(d_mm=30)[2]["shots"][-1]) == 0
+
+
+@pytest.mark.parametrize("bring", [0, 50])
+def test_what_leaves_the_bed_leaves_the_canal(bring):
+    r = run(bring=bring, years=2)[2]
+    lost = sum(r["shots"][-1]) * r["dx"]
+    assert lost == pytest.approx((r["out"] - r["inflow"]) * 2 * 365.25 * 86400, rel=0.02)
+
+
+def test_scour_ends_at_the_depth_that_carries_only_what_comes_in():
+    r = run(bring=50, years=10)[2]
+    assert r["last"][0] - 1.2 == pytest.approx(r["deepest"], rel=0.05)
+    clear = run(bring=0)[2]
+    assert clear["deepest"] > r["deepest"] > 0
+
+
+def test_scour_grows_with_time_and_fades_downstream():
+    r = run(years=3)[2]
+    head = [s[0] for s in r["shots"]]
+    assert all(b >= a - 1e-9 for a, b in zip(head, head[1:]))
+    last = r["shots"][-1]
+    assert all(b <= a + 1e-6 for a, b in zip(last, last[1:])) and last[-1] < 0.01
+
+
+def test_grid_is_fine_enough():
+    a, b = run(years=2)[2], run(years=2, cells=1200)[2]
+    for s in (100, 500, 1500, 3000):
+        assert at(a, s) == pytest.approx(at(b, s), abs=0.03)
