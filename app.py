@@ -23,6 +23,7 @@ if getattr(sys, "canalsmart_stamp", None) != _stamp:
     sys.canalsmart_stamp = _stamp
 
 import anim
+import cost
 import designer as dz
 import hydraulics as h
 import iscodes
@@ -263,7 +264,7 @@ def example_check(des):
             return
 
 
-tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if scenario", "About"])
+tabs = st.tabs(["Design", "3D design", "Compare canal types", "What if scenario", "Cost estimate", "About"])
 
 def which_canal(case=case, inputs=inputs, yours=designed):
     """On the tabs that use the design: say which canal this is."""
@@ -650,24 +651,138 @@ def what_if_tab(case, surface):
         st.caption(assumed)
 
 
-with tabs[3]:
-    # The scenarios belong to the kind of canal chosen in the Design tab, also before that canal is designed.
+def for_chosen_kind(show):
+    """These tabs belong to the kind of canal chosen in the Design tab, also before that canal is designed."""
     if inputs["surface"] == picked:
         which_canal()
-        what_if_tab(case, picked)
+        show(case, picked)
     else:
         sample = dz.sample(picked)
         which_canal(dz.solve(sample), sample, yours=False)
         if designed:
             st.warning(f"You chose {AN[picked]} canal in the Design tab but have not designed it yet, so this is a sample. "
                        "Fill in its values there and press **Design this canal** to use your own.")
-        what_if_tab(dz.solve(sample), picked)
+        show(dz.solve(sample), picked)
+
+
+with tabs[3]:
+    for_chosen_kind(what_if_tab)
+
+
+# ---------------------------------------------------------------------------
+# Cost of building the canal
+# ---------------------------------------------------------------------------
+NEEDS = {cost.CUT: "excavation", cost.FILL: "filling", cost.LINING: "lining", cost.CONCRETE: "reinforced concrete"}
+
+
+@st.fragment
+def cost_tab(case, surface):
+    des, rcc = case.des, surface == dz.RCC
+    for key in [k for k in state if k.startswith("ce_")]:
+        state[key] = state[key]         # keep the fields that are not on show
+    top = des.D + case.freeboard
+    st.subheader("What does it cost to build this canal?")
+    st.write("The app works out the quantities from the designed section. You give the rates. Cost = quantity x rate.")
+    with st.container(border=True):
+        a, b = st.columns(2)
+        with a:
+            km = st.number_input("Length of canal (km)", 0.01, 5000.0, 1.0, 1.0, key="ce_km", format="%g")
+        with b:
+            ground = st.number_input("Ground level above the canal bed (m)", -5.0, round(top, 2), None, 0.5, key=f"ce_ground_{surface}",
+                                     format="%g", placeholder=f"Level with the bank top, {top:.2f}",
+                                     help="Lower ground means less digging, and banks made of filled earth. Below the bed: minus.")
+        slope, shell = 2.0, (case.thickness or 0.0) / 1000
+        with a:
+            if ground is not None and ground < top - 0.005:
+                slope = st.number_input("Outside slope of the filled banks (H:1V)", 1.0, 5.0, 2.0, 0.5, key="ce_slope", format="%g",
+                                        help="Your own choice for the soil. The inside slope is the one you designed with.")
+        with b:
+            if rcc:
+                cm = st.number_input("Thickness of the walls and bed (cm)", 5.0, 200.0, None, 5.0, key="ce_wall", format="%g",
+                                     placeholder="From the structural design, e.g. 30")
+                shell = None if cm is None else cm / 100
+        if case.position == iscodes.FILLING and ground is None:
+            st.caption("This canal is designed in filling. Enter the ground level to get the filling too.")
+        if rcc and shell is None:
+            return st.info("Fill in the thickness of the walls and bed. This app does not design the RCC structure.")
+
+        cases = {"Your canal" if designed and inputs["surface"] == surface else "Sample canal": case, **cost.alternatives(case)}
+        # The other kinds carry the water at the same level, so the ground is as far below or above it as here
+        found = {name: cost.quantities(c, None if ground is None else c.des.D - des.D + ground, slope,
+                                       shell if c is case else (c.thickness or 0.0) / 1000 if c.lined else 0.0)
+                 for name, c in cases.items()}
+        names = [n for n in NEEDS if any(n in q.items for q in found.values())]
+        st.markdown("**Your rates (Rs per m³)**")
+        rates, cols = {}, st.columns(len(names) + 1)
+        for col, name in zip(cols, names):
+            rates[name] = col.number_input(name + (" (with steel)" if name == cost.CONCRETE else ""), 0.0, 1e6, None, 10.0,
+                                           key=f"ce_rate_{name}", format="%g", placeholder="Enter rate")
+        extra = cols[-1].number_input("Add for contingency, GST (%)", 0.0, 100.0, None, 1.0, key="ce_extra", format="%g",
+                                      placeholder="Optional") or 0.0
+        st.caption("Take the rates from the Schedule of Rates of your state's water resources department. The app does not give any.")
+
+    mine, *others = found
+    q = found[mine]
+    done = {name: cost.estimate(q_, km, rates, extra) for name, q_ in found.items()}
+    e = done[mine]
+    if e.total is not None:
+        st.success(f"{mine}: {cost.rupees(e.total)} for {km:g} km, {cost.rupees(e.total / km)} per km.")
+    else:
+        st.info(f"The quantities are ready. Enter the rate of {' and '.join(NEEDS[n] for n in e.missing)} to get the cost.")
+    show_metrics([(name, f"{v:,.0f} m³") for name, v in e.volumes.items()])
+    st.plotly_chart(viz.earthwork(des, q), width="stretch", key="ce_section")
+    if cost.FILL in q.items:
+        spare = q.spare_earth * km * 1000
+        st.write(f"The banks need {e.volumes[cost.FILL]:,.0f} m³. " + (
+            f"The excavation gives enough earth for that, and {spare:,.0f} m³ is left over." if spare >= 0 else
+            f"The excavation gives only {e.volumes[cost.CUT]:,.0f} m³, so {-spare:,.0f} m³ has to be brought from outside."))
+        st.caption("Compared by volume. Earth swells when dug and shrinks when compacted, which this does not include.")
+
+    st.subheader("Compared with other kinds of canal")
+    line = lambda c: f"D = {c.des.D:.2f} m, " + (f"B = {c.des.B:.2f} m" if c.des.B else "triangular")
+    amount = lambda est, name: "none" if name not in est.volumes else cost.rupees(est.costs[name]) if name in est.costs else "rate missing" if est.volumes[name] else cost.rupees(0)
+    rows = [("Section", *(line(c) for c in cases.values()))]
+    rows += [(f"{n}, m³", *(f"{x.volumes[n]:,.0f}" if n in x.volumes else "none" for x in done.values())) for n in names]
+    rows += [(f"{n}, cost", *(amount(x, n) for x in done.values())) for n in names]
+    total = lambda x, per: "rate missing" if x.total is None else cost.rupees(x.total / per)
+    rows += [("Total" + (f" with {extra:g}% added" if extra else ""), *(total(x, 1) for x in done.values())),
+             ("Per km", *(total(x, km) for x in done.values()))]
+    st.table(pd.DataFrame(rows, columns=["", *cases]).set_index(""))
+    priced = {name: x for name, x in done.items() if x.total is not None}
+    if len(priced) > 1:
+        fig = go.Figure([go.Bar(name=n, y=list(priced), x=[x.costs.get(n, 0) / 1e5 for x in priced.values()], orientation="h",
+                                marker_color=color, hovertemplate="%{x:,.1f} lakh")
+                         for n, color in zip(NEEDS, (palette.BANK, palette.SILT, palette.WATER, palette.WATER)) if n in names])
+        fig.update_layout(barmode="stack", height=130 + 60 * len(priced), xaxis_title="Cost of the works (Rs lakh)" + (
+            f", before the {extra:g}%" if extra else ""), yaxis=dict(autorange="reversed"),
+            legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, traceorder="normal"), margin=dict(t=30))
+        st.plotly_chart(fig, width="stretch", key="ce_bars")
+    for name in others:
+        c = cases[name]
+        st.caption(f"{name}: a quick design for the same {des.Q:g} cumecs, "
+                   + (f"at the same bed slope, side slope 1.5:1, B = 2D, {c.thickness:g} mm of concrete (upper value of IS 3873, Table 1)."
+                      if c.lined else f"by Lacey for standard silt, side slope {c.des.section.params['z']:g}:1, at Lacey's own slope.")
+                   + " Design it in the Design tab for a proper section.")
+    st.caption("This is only the cost of building. A lined canal also loses less water by seepage and needs less upkeep, "
+               "which is not counted here.")
+
+    st.subheader("Step-by-step solution")
+    st.markdown("\n".join(f"{i}. {step}" for i, step in enumerate(q.steps + cost.estimate_steps(e, rates), 1)))
+    st.caption(f"Assumed: level ground and the same section over the whole length. Bank top widths: "
+               f"{'IS 10430, cl 8.4' if case.lined else 'IS 7112, cl 4.4, Table 1'}, at least."
+               + (" The lining goes up to the top of the bank." if case.lined and not rcc else "")
+               + " Not included: land, berms, dowels, coping, lead and lift (IS 1200 Part 1, cl 5), falls, bridges, regulators and drainage "
+                 "works. So this is an estimate for the canal section, not for the whole project.")
+
+
+with tabs[4]:
+    for_chosen_kind(cost_tab)
 
 
 # ---------------------------------------------------------------------------
 # About
 # ---------------------------------------------------------------------------
-with tabs[4]:
+with tabs[5]:
     st.markdown("""
 **Methods used**
 - Kennedy: V0 = 0.55 m y^0.64 with Kutter's formula (Garg eqs 4.19, 4.20)
@@ -677,6 +792,7 @@ with tabs[4]:
   design-calibrated n
 - What if scenario: Manning with one thing changed, the silt, n or discharge. The user gives the change, the app does not
   predict it. Silting at low discharge is judged by Kennedy's V/V0
+- Cost estimate: earthwork and lining from the area and perimeter of the section, times the user's rates (`cost.py`)
 - Sediment transport mode: Rouse number w / (0.4 u*), fall velocity by Ferguson and Church (2004)
 - 3D design: the same Manning model runs in the browser and is tested against the Python one
 - Gate wave: Saint-Venant equations, finite volumes with HLL fluxes, shown 30 times faster than real

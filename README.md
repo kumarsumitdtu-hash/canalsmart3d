@@ -3,7 +3,7 @@
 Web app jo canal section design karta hai, use 3D me dikhata hai, aur silting ka asar simulate karta hai.
 Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5). Automatic code checks: IS 7112:2002 aur IS 10430:2000, clause number ke saath.
 
-## Kya kya hai (5 tabs)
+## Kya kya hai (6 tabs)
 
 1. **Design**: user apni values bharta hai, phir **Design this canal** dabata hai. Form sirf wahi poochta hai jo us canal ke liye chahiye:
    - Unlined: Q, aur silt size mm me (Lacey), ya bed slope aur critical velocity ratio m (Kennedy), ya B/D ratio aur m (Kennedy).
@@ -40,7 +40,8 @@ Theory: S.K. Garg, *Irrigation Engineering and Hydraulic Structures* (Ch 4 aur 5
    - Har scenario me: description, kyun hota hai (har reason ke saath IS clause ya Garg ka page), user ki values, result, pehle aur baad ka section, graph, step-by-step solution.
    - Silting rate, purani lining ka n, aur safai ki limit user ki apni values hain, kisi IS code se nahi.
    Texts aur calculation: `whatif.py`.
-5. **About**: methods aur limitations.
+5. **Cost estimate**: canal banane ka kharcha. App section se khudai, bharai aur lining (ya RCC) ki matra (m³) nikaalti hai, user length, ground level aur apne rates (state ke Schedule of Rates se) daalta hai. Usi discharge ki unlined aur lined canal se tulna, graph aur step-by-step. Zameen, pul, fall, regulator, lead aur lift shamil nahi. Calculation: `cost.py`.
+6. **About**: methods aur limitations.
 
 ## Apne laptop pe kaise chalayein
 

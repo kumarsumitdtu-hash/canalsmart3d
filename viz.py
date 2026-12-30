@@ -47,6 +47,44 @@ def section_2d(des: h.Design, silt=0.0, wl=None, freeboard=0.5, title="Cross-sec
     return fig
 
 
+def earthwork(des: h.Design, q):
+    """Section with the earth that is dug, the banks that are filled, and the lining. `q` is cost.Quantities."""
+    sec, top, g = des.section, q.top, q.ground
+    fig = go.Figure()
+    rect = "cot_theta" not in sec.params and "z" not in sec.params
+    wall = q.shell if rect else 0.0
+    line = lambda lo, hi: (ys := np.linspace(lo, hi, 80), np.array([sec.half_width(v) for v in ys]) + wall)
+    edge = sec.half_width(top) + wall
+    if g > -wall:
+        ys, xs = line(0.0, max(g, 0.0))
+        if rect:
+            ys, xs = np.concatenate([[-wall], ys]), np.concatenate([[xs[0]], xs])
+        fig.add_trace(go.Scatter(x=np.concatenate([-xs[::-1], xs]), y=np.concatenate([ys[::-1], ys]), fill="toself", mode="lines",
+                                 line=dict(width=0), fillcolor="rgba(125,90,60,0.25)", name="Dug out"))
+    left, right = q.banks[1], q.banks[0]
+    foot = q.outside * (top - g)
+    if top - g > 0.005:
+        ys, xs = line(max(g, 0.0), top)
+        for i, (side, width) in enumerate(((-1, left), (1, right))):
+            under = [0.0, 0.0] if g < 0 else []
+            x = np.concatenate([under, xs, [edge + width, edge + width + foot]])
+            y = np.concatenate([[g, 0.0] if g < 0 else [], ys, [top, g]])
+            fig.add_trace(go.Scatter(x=side * x, y=y, fill="toself", mode="lines", line=dict(width=0), fillcolor=SILT,
+                                     name="Filled", showlegend=i == 0))
+    far = max(left, right) + foot + edge + 1.5
+    fig.add_trace(go.Scatter(x=[-far, far], y=[g, g], mode="lines", line=dict(color="#5c8a3a", width=2, dash="dash"), name="Ground level"))
+    ys, xs = line(0.0, top)
+    if q.shell:
+        fig.add_trace(go.Scatter(x=np.concatenate([-xs[::-1], xs]), y=np.concatenate([ys[::-1], ys]), mode="lines",
+                                 line=dict(color="#7d8583", width=5), name=f"{'RCC' if rect else 'Lining'}, {q.shell * 1000:g} mm"))
+    half = sec.half_width(des.D) + wall
+    fig.add_trace(go.Scatter(x=[-half, half], y=[des.D, des.D], mode="lines", line=dict(color=WATER, width=2), name="Water level"))
+    fig.update_layout(title="What is dug and what is filled", xaxis_title="Width (m)", yaxis_title="Height above bed (m)",
+                      yaxis=dict(scaleanchor="x", scaleratio=2), height=380, margin=dict(l=10, r=10, t=40, b=10),
+                      legend=dict(orientation="h", y=1.0, yanchor="bottom", x=1, xanchor="right"))
+    return fig
+
+
 def sections_grid(designs: dict, silt: float, freeboard=0.5):
     """All sections to one common scale, each with the same silt and its own water level."""
     names = list(designs)
