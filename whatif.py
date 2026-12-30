@@ -6,6 +6,7 @@ calculation. Clause numbers were checked on the printed pages of the codes.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import hydraulics as h
 import iscodes
@@ -177,4 +178,75 @@ def steps(des: h.Design, r: h.SiltResult, freeboard: float) -> list[str]:
     if r.silt:
         volume = h.silt_volume_per_km(des, r.silt)
         out.append(f"Silt to remove = silted area x 1000 m = {volume / 1000:.3f} x 1000 = {volume:,.0f} m³ per km")
+    return out
+
+
+def rupees(x: float) -> str:
+    """Rs in lakh and crore."""
+    for unit, name in ((1e7, " crore"), (1e5, " lakh")):
+        if x >= unit:
+            return f"Rs {x / unit:,.2f}{name}"
+    return f"Rs {x:,.0f}"
+
+
+@dataclass
+class Desilting:
+    """The canal after some of its silt is taken out. Lengths in m, `rate` in m of silt per year."""
+    before: h.SiltResult
+    after: h.SiltResult
+    limit: float                # silt depth at which the capacity is down to the user's limit
+    per_km: float               # silt taken out, m³ per km
+    km: float
+    price: float | None         # Rs per m³
+    rate: float | None
+
+    @property
+    def removed(self):
+        return self.before.silt - self.after.silt
+
+    @property
+    def volume(self):
+        return self.per_km * self.km
+
+    @property
+    def cost(self):
+        return self.volume * self.price if self.price else None
+
+    @property
+    def years(self):
+        """Years until the silt is back at the limit. None without a rate, or when the canal is still past the limit."""
+        return (self.limit - self.after.silt) / self.rate if self.rate and self.after.silt < self.limit else None
+
+
+def desilt(des: h.Design, before: h.SiltResult, removed: float, km: float, freeboard: float, least: float,
+           price: float | None = None, rate: float | None = None) -> Desilting:
+    """Take `removed` metres off the top of the silt, over `km` of canal."""
+    left = max(0.0, round(before.silt - removed, 6))
+    return Desilting(before, h.silt_effect(des, left, 0, freeboard), h.silt_at_capacity(des, least),
+                     h.silt_volume_per_km(des, before.silt) - h.silt_volume_per_km(des, left), km, price, rate)
+
+
+def desilt_verdict(des: h.Design, d: Desilting, least: float) -> tuple[str, str]:
+    share = 100 * d.after.capacity / des.Q
+    found = (f"Removing {d.removed * 100:.0f} cm of silt brings the capacity back from {d.before.capacity:.1f} to "
+             f"{d.after.capacity:.1f} cumecs, {share:.0f}% of the design.")
+    if d.after.silt > d.limit:
+        # rounded up, so that the depth shown is enough
+        return WARN, (f"{found} That is still below your limit of {least:g}%. Remove at least "
+                      f"{math.ceil((d.before.silt - d.limit) * 100 - 1e-6)} cm.")
+    return GOOD, found
+
+
+def desilt_steps(des: h.Design, d: Desilting) -> list[str]:
+    a = d.after
+    out = [f"Desilting: silt left = {d.before.silt:.2f} - {d.removed:.2f} = {a.silt:.2f} m",
+           f"Manning again with the silt left: Q = {a.capacity:.2f} cumecs, which is {100 * a.capacity / des.Q:.1f}% of the design. "
+           f"{des.Q:g} cumecs now stands {a.wl_same_q:.2f} m above the design bed",
+           f"Silt taken out = area between {a.silt:.2f} and {d.before.silt:.2f} m x length = {d.per_km / 1000:.3f} m² x "
+           f"{d.km * 1000:,.0f} m = {d.volume:,.0f} m³"]
+    if d.cost:
+        out.append(f"Cost = {d.volume:,.0f} m³ x Rs {d.price:,g} = {rupees(d.cost)}")
+    if d.years is not None:
+        out.append(f"Next cleaning = (silt at your limit - silt left) / rate = ({d.limit:.3f} - {a.silt:.2f}) / {d.rate:.3f} "
+                   f"= {d.years:.1f} years")
     return out

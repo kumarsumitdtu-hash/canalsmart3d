@@ -69,3 +69,34 @@ def test_steps_agree_with_the_result():
         text = " ".join(wi.steps(d, low, 0.75))
         assert f"fall of {-low.wl_rise:.2f} m" in text and f"V/V0 = {wi.critical_ratio(d, low):.2f}" in text
         assert "Silt" not in text and "Freeboard" not in text
+
+
+def test_desilting_by_hand():
+    # Rectangular, B = 6 m, 30 cm of silt, 25 cm taken out over 2 km
+    before = h.silt_effect(RECT, 0.3, 0, 0.75)
+    d = wi.desilt(RECT, before, 0.25, 2.0, 0.75, 80, price=100.0, rate=0.05)
+    y = RECT.D - 0.05
+    A, P = 6 * y, 6 + 2 * y
+    assert d.after.capacity == pytest.approx(A / 0.015 * (A / P) ** (2 / 3) * (1 / 5000) ** 0.5, rel=1e-3)
+    assert d.volume == pytest.approx(6 * 0.25 * 2000, rel=1e-3)
+    assert d.cost == pytest.approx(300_000, rel=1e-3)
+    # After that many years the silt is at the depth where the capacity is 80%
+    assert h.silt_effect(RECT, 0.05 + 0.05 * d.years).capacity == pytest.approx(0.8 * RECT.Q, rel=1e-3)
+
+
+@pytest.mark.parametrize("d", ALL)
+def test_removing_all_the_silt_gives_the_design_back(d):
+    before = h.silt_effect(d, 0.3, 0, 0.75)
+    all_out = wi.desilt(d, before, 0.3, 1.0, 0.75, 80)
+    assert all_out.after.capacity == pytest.approx(d.Q, rel=1e-3)
+    assert all_out.volume == pytest.approx(h.silt_volume_per_km(d, 0.3))
+    assert all_out.cost is None and all_out.years is None
+
+
+def test_least_depth_to_remove_is_enough():
+    before = h.silt_effect(KENNEDY, 0.6, 0, 0.75)
+    level, text = wi.desilt_verdict(KENNEDY, wi.desilt(KENNEDY, before, 0.1, 1.0, 0.75, 80, rate=0.05), 80)
+    assert level == wi.WARN
+    cm = int(re.search(r"at least (\d+) cm", text)[1])
+    assert wi.desilt_verdict(KENNEDY, wi.desilt(KENNEDY, before, cm / 100, 1.0, 0.75, 80), 80)[0] == wi.GOOD
+    assert wi.desilt_verdict(KENNEDY, wi.desilt(KENNEDY, before, (cm - 1) / 100, 1.0, 0.75, 80), 80)[0] == wi.WARN

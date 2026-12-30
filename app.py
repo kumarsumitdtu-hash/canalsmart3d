@@ -485,15 +485,18 @@ def rise_metrics(r, freeboard):
             ("Freeboard left", f"{max(0.0, r.freeboard_left):.2f} of {freeboard:.2f} m")]
 
 
+def freeboard_note(des, r, lined):
+    code_fb, clause = iscodes.min_freeboard(des.Q, lined)
+    if 0 <= r.freeboard_left < code_fb - 0.005:
+        st.caption(f"The freeboard left is less than the {code_fb:.2f} m of {clause}.")
+
+
 def silt_scenario(des, freeboard, lined):
     with st.container(border=True):
         silt, rate = silt_inputs(lined)
-        a, b = st.columns(2)
+        a, _ = st.columns(2)
         with a:
             least = least_capacity("Clean the canal when capacity falls below (% of design)")
-        with b:
-            price = st.number_input("Cost of removing silt (Rs per m³), if you know it", 0.0, 1e5, None, 10.0, key="wi_price",
-                                    format="%g", placeholder="Optional")
     if silt is None:
         return st.info("Fill in both values to see what the silt does to this canal.")
     if silt < 0:
@@ -506,13 +509,13 @@ def silt_scenario(des, freeboard, lined):
     st.subheader("What happens")
     level, text = wi.capacity_verdict(
         des, r, least, f"{silt * 100:.0f} cm of silt",
-        f"Remove the silt: {volume:,.0f} m³ per km" + (f", about Rs {volume * price:,.0f} per km." if price else "."),
+        f"Remove the silt: {volume:,.0f} m³ per km.",
         ", but a lined canal should normally be kept free of silt." if lined else ", so cleaning can wait.")
     getattr(st, level)(text)
     show_metrics([("Silt on the bed", f"{silt * 100:.0f} cm"), ("Capacity now", f"{r.capacity:.1f} cumecs"),
                   ("Capacity lost", f"{max(0.0, r.capacity_loss_pct):.0f}%"), *rise_metrics(r, freeboard),
-                  ("Silt to remove", f"{volume:,.0f} m³/km"),
-                  *([("Cost of cleaning", f"Rs {volume * price:,.0f}/km")] if price else [])])
+                  ("Silt to remove", f"{volume:,.0f} m³/km")])
+    freeboard_note(des, r, lined)
     before_and_after(des, r, freeboard)
     limit = h.silt_at_capacity(des, least)
     per_x = rate or 0.01                # metres of silt for one unit of the x axis: a year, or a centimetre
@@ -523,8 +526,62 @@ def silt_scenario(des, freeboard, lined):
           [(des.Q * least / 100, palette.ALERT, f"Your limit, {least}% of design")])
     st.write(f"This canal reaches your limit at about {limit * 100:.0f} cm of silt"
              + (f", {limit / rate:.1f} years after a cleaning at {rate * 100:g} cm per year." if rate else "."))
+    more = desilting(des, r, freeboard, lined, least, rate) if silt else []
     return r, ("Assumed: the silt lies level over the whole bed, along the whole reach, and n and the bed slope stay as designed. "
-               + iscodes.silt_rule(lined))
+               + iscodes.silt_rule(lined)), more
+
+
+def desilting(des, now, freeboard, lined, least, rate):
+    """What cleaning gives back. Returns its working, for the step-by-step solution."""
+    st.subheader("What if you remove the silt?")
+    st.write("Enter how much silt you take out and over what length. You see the capacity that comes back, the amount of work, "
+             "its cost and when the canal needs cleaning again.")
+    if lined:
+        st.caption("IS 4839 (Part 2):1992, cl 3.7: clear silt from a lined canal only when it cannot be avoided, carefully and by "
+                   "manual labour, so that the lining is not damaged.")
+    depth = round(now.silt * 100, 1)
+    with st.container(border=True):
+        a, b = st.columns(2)
+        with a:
+            cm = st.number_input("Silt to remove (cm)", 0.1, 2000.0, None, 5.0, key="wi_remove", format="%g",
+                                 placeholder=f"{depth:g} removes all of it")
+            price = st.number_input("Cost of removing silt (Rs per m³), if you know it", 0.0, 1e5, None, 10.0, key="wi_price",
+                                    format="%g", placeholder="Optional")
+        with b:
+            km = st.number_input("Length to clean (km)", 0.01, 5000.0, None, 1.0, key="wi_km", format="%g", placeholder="e.g. 2")
+            if rate is None:            # known already when the silt was given by years and rate
+                rate = st.number_input("Silting rate (cm per year), if you know it", 0.1, 100.0, None, 0.5, key="wi_rate",
+                                       format="%g", placeholder="Optional")
+                rate = rate and rate / 100
+        st.caption("The cost and the silting rate are your own values. The app does not predict them.")
+    if cm is None or km is None:
+        st.info("Fill in the silt to remove and the length to see what cleaning gives back.")
+        return []
+    if cm > depth + 0.05:
+        st.error(f"There is only {depth:g} cm of silt on the bed. Enter {depth:g} cm or less.")
+        return []
+    d = wi.desilt(des, now, cm / 100, km, freeboard, least, price, rate)
+    level, text = wi.desilt_verdict(des, d, least)
+    getattr(st, level)(text)
+    show_metrics([("Silt taken out", f"{d.volume:,.0f} m³"), *([("Cost", wi.rupees(d.cost))] if d.cost else []),
+                  *([("Next cleaning after", f"{d.years:.1f} years")] if d.years is not None else [])])
+    height = lambda r: f"{r.wl_same_q:.2f} m" if math.isfinite(r.wl_same_q) else "does not fit"
+    spare = lambda r: "none, over the bank" if r.overtopping else f"{r.freeboard_left:.2f} m"
+    clean = h.silt_effect(des, 0.0, 0, freeboard)
+    st.table(pd.DataFrame([(name, *(f(r) for r in (clean, now, d.after))) for name, f in (
+        ("Silt on the bed", lambda r: f"{r.silt * 100:.0f} cm"),
+        ("Capacity", lambda r: f"{r.capacity:.1f} cumecs"),
+        ("Share of design", lambda r: f"{100 * r.capacity / des.Q:.0f}%"),
+        (f"Water level for {des.Q:g} cumecs", height),
+        ("Freeboard left", spare))], columns=["", "As designed", "Before cleaning", "After cleaning"]).set_index(""))
+    a, b = st.columns(2)
+    for col, r, title, key in ((a, now, "Before cleaning", "wi_dirty"), (b, d.after, "After cleaning", "wi_cleaned")):
+        col.plotly_chart(viz.section_2d(des, r.silt, min(r.wl_same_q, des.D + freeboard), freeboard, title), width="stretch", key=key)
+    if d.years is not None:
+        st.write(f"At {d.rate * 100:g} cm per year the canal is back at your limit, {d.limit * 100:.0f} cm of silt, "
+                 f"{d.years:.1f} years after this cleaning.")
+    st.caption("The volume is of silt as it lies on the bed. Loose silt takes up more room when it is carried away.")
+    return wi.desilt_steps(des, d)
 
 
 def rough_scenario(des, freeboard, weeds, lining):
@@ -641,12 +698,11 @@ def what_if_tab(case, surface):
     else:
         result = discharge_scenario(des, freeboard, lined, pick == wi.EXCESS, case.lining)
     if isinstance(result, tuple):
-        r, assumed = result
-        code_fb, clause = iscodes.min_freeboard(des.Q, lined)
-        if pick != wi.EXCESS and 0 <= r.freeboard_left < code_fb - 0.005:
-            st.caption(f"The freeboard left is less than the {code_fb:.2f} m of {clause}.")
+        r, assumed, *more = result
+        if pick in (wi.WEEDS, wi.OLD, wi.LOW):
+            freeboard_note(des, r, lined)
         st.subheader("Step-by-step solution")
-        st.markdown("\n".join(f"{i}. {step}" for i, step in enumerate(wi.steps(des, r, freeboard), 1)))
+        st.markdown("\n".join(f"{i}. {step}" for i, step in enumerate(wi.steps(des, r, freeboard) + sum(more, []), 1)))
         st.caption(assumed)
 
 
