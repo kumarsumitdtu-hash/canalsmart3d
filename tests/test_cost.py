@@ -79,3 +79,12 @@ def test_other_kinds_carry_the_same_discharge(Q):
             assert other.des.Q == Q
             assert cost.quantities(other, None, 2.0, (other.thickness or 0) / 1000).items[cost.CUT] > 0
     assert cost.lining_thickness(20, 1.8) == 75 and cost.lining_thickness(20, 3.0) == 100
+
+
+def test_published_estimate_of_a_canal():
+    # Yadav and others, IJNRD 9(5), 2024, p. 480: B = 57 m, d = 4.1 m, 0.5:1, ground at the water level, 1000 m
+    import hydraulics as h
+    des = h.Design("", h.trapezoid(57, 0.5), 195, 4.1, 1 / 37038, 0.02, 0.8)
+    case = dz.Case(des, False, 0.75, "", 0.3)
+    assert cost.quantities(case, 4.1, 2.0, 0.0).items[cost.CUT] * 1000 == pytest.approx(242105, rel=1e-5)
+    assert des.section.props(4.1)[1] * 1000 == pytest.approx(66160, rel=2e-4)

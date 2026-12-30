@@ -719,7 +719,9 @@ def cost_tab(case, surface):
                                            key=f"ce_rate_{name}", format="%g", placeholder="Enter rate")
         extra = cols[-1].number_input("Add for contingency, GST (%)", 0.0, 100.0, None, 1.0, key="ce_extra", format="%g",
                                       placeholder="Optional") or 0.0
-        st.caption("Take the rates from the Schedule of Rates of your state's water resources department. The app does not give any.")
+        st.caption("Take the rates from the Schedule of Rates of your state's water resources department. The app does not give any."
+                   + (" For the lining, add the film, joints, drains and any layer under it to the rate of the concrete. In real tenders they can "
+                      "cost more than the concrete itself." if cost.LINING in names else ""))
 
     mine, *others = found
     q = found[mine]
