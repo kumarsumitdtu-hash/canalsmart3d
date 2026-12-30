@@ -10,6 +10,10 @@ export function interp(v, xs, ys) {
   return ys[lo] + (ys[hi] - ys[lo]) * (v - xs[lo]) / (xs[hi] - xs[lo]);
 }
 
+// The range of n shown by the box, clean to dense weeds: only these values, both ends included, are accepted.
+export const weedsLimits = (t) => [t.rows[0].n, t.rows[t.rows.length - 1].n];
+export const inWeedsRange = (n, t) => { const [lo, hi] = weedsLimits(t); return n >= lo && n <= hi; };
+
 // The condition of IS 7112 Table 3 nearest to n, as iscodes.weeds_for. t: { rows: [{ name, n, row }], range }
 export function weedsFor(n, t) {
   if (n < t.range[0]) return 'Smoother than any earth canal in IS 7112 Table 3.';

@@ -92,6 +92,15 @@ def test_n_is_named_by_the_nearest_condition_in_python_and_browser():
     assert all(say in text for say, text in zip(want.values(), out))
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+def test_only_n_in_the_shown_range_is_accepted():
+    want = {0.01: False, 0.0179: False, 0.018: True, 0.035: True, 0.08: True, 0.0801: False, 0.15: False, -1: False}
+    code = "import { inWeedsRange } from './static/hydro.js'; const [t, ns] = JSON.parse(process.argv[1]); console.log(JSON.stringify(ns.map((n) => inWeedsRange(n, t))));"
+    arg = json.dumps([viz_three.scene_data(h.lacey(10, 1.0))["weeds"], list(want)])
+    out = json.loads(subprocess.run(["node", "--input-type=module", "-e", code, arg], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+    assert out == list(want.values())
+
+
 STATUS = """
 import { bankFullPct, flowStatus, makeModel } from './static/hydro.js';
 let raw = ''; for await (const c of process.stdin) raw += c;

@@ -1,6 +1,6 @@
 // Controls and readouts beside the 3D view: sliders, roughness and the float test.
 import { animate, hover, press, springValue, stagger } from 'framer-motion/dom';
-import { bankFullPct, flowStatus, weedsFor } from './hydro.js';
+import { bankFullPct, flowStatus, inWeedsRange, weedsFor, weedsLimits } from './hydro.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'canalsmart-live';
@@ -37,10 +37,18 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
   // Unlined canals: the user's own n, and IS 7112 says what it means. IS 10430 gives no n for weeds in a lined canal, so there is no field.
   const nDesign = +C.n.toFixed(4);
   $('n-row').hidden = !C.weeds;
-  if (C.weeds) $('n-range').textContent = C.weeds.hint;
+  let refused = '';                                   // why the last typed n was not taken
+  if (C.weeds) { $('n-range').textContent = C.weeds.hint; [$('n').min, $('n').max] = weedsLimits(C.weeds); }
   $('n').addEventListener('change', (e) => {          // when the value is finished, not at every key
-    const n = Math.min(0.15, Math.max(0.01, +e.target.value));
-    s.n = !e.target.value || n === nDesign ? null : n; e.target.value = s.n || nDesign; dirty = true;
+    const typed = e.target.value, n = +typed;
+    refused = '';
+    if (!typed || n === nDesign) s.n = null;          // the design's own n is always allowed
+    else if (inWeedsRange(n, C.weeds)) s.n = n;
+    else {                                            // outside the range: keep the value in use
+      const [lo, hi] = weedsLimits(C.weeds).map((v) => v.toFixed(3));
+      refused = `n = ${n} is not accepted. Enter a value from ${lo} to ${hi}. Still using n = ${s.n || nDesign}.`;
+    }
+    e.target.value = s.n || nDesign; dirty = true;
   });
 
   // Water level bar: bed at the left end, bank top at the right end, mark at the design level. Coloured like the message.
@@ -63,7 +71,7 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     vol: rolling($('r-vol'), (v) => `${Math.round(v).toLocaleString('en-IN')} m³/km`), cost: rolling($('r-vol2'), (v) => `₹${(v / 1e5).toFixed(2)} lakh per km`),
   };
 
-  $('reset').addEventListener('click', () => { Object.assign(s, { silt: 0, n: null, q: 100 }); dirty = true; });
+  $('reset').addEventListener('click', () => { refused = ''; Object.assign(s, { silt: 0, n: null, q: 100 }); dirty = true; });
   $('float').addEventListener('click', dropFloat);
   $('field').addEventListener('change', (e) => setField(e.target.checked));
   $('cut').addEventListener('change', (e) => setCutaway(e.target.checked));
@@ -95,7 +103,8 @@ export function initPanel({ C, model, goTo, dropFloat, setCutaway, setField }) {
     $('silt-v').textContent = `${s.silt.toFixed(0)} cm`;
     $('n-v').textContent = `n = ${st.n.toFixed(4)}`;
     if (document.activeElement !== $('n')) $('n').value = s.n || nDesign;
-    $('n-is').textContent = s.n ? weedsFor(s.n, C.weeds) : '';
+    $('n-is').classList.toggle('bad', !!refused);
+    $('n-is').textContent = refused || (s.n ? weedsFor(s.n, C.weeds) : '');
     $('q-v').textContent = `${st.Q.toFixed(st.Q < 10 ? 2 : 1)} cumecs`;
     const open = !st.overtopping;                        // over the bank, the section no longer gives the velocity
     show.cap(st.capacity); show.cap2(st.capacityPct);
